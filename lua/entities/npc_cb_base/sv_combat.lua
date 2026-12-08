@@ -6,6 +6,7 @@
 -- while a burst is on) fires the shots at the weapon's rate, only while facing the enemy
 -- within 30 degrees, so a unit running away from or across its target holds fire.
 -- Each shot: one FireBullets (engine trace + tracer effect), one EmitSound, a gesture restart.
+-- Bolt weapons instead launch a moving bolt (CB_FireBolt, cb/sv_bolts.lua).
 
 local cv_combat = CreateConVar("cb_combat", "1", FCVAR_ARCHIVE, "cb NPCs shoot (0 = move and face only)", 0, 1)
 local cv_dmg    = CreateConVar("cb_damage_scale", "1", FCVAR_ARCHIVE, "multiplier on all cb NPC weapon damage", 0, 10)
@@ -148,6 +149,66 @@ function ENT:CB_FireGesture()
 	if layer and self.cb_remap then self:SetCBGest(self:GetLayerSequence(layer)) end
 end
 
+-- Bolt weapons (Bolt = true): aim, with lead and spread, and launch a moving bolt
+-- (cb/sv_bolts.lua) that does the damage when it arrives. One trace along the line now: for the
+-- blocked check below, and so clients know how far it can fly (to the first wall; through
+-- players and NPCs, which may step aside). Returns false at the bolt cap: the caller fires an
+-- instant shot instead.
+local boltTr, boltOut = { mask = MASK_SHOT }, {}
+boltTr.output = boltOut
+local vBolt, vFar = Vector(), Vector()
+local cos, sin, TAU = math.cos, math.sin, math.pi * 2
+
+local function mover(e)
+	return IsValid(e) and (e:IsPlayer() or e:IsNPC() or e:IsNextBot())
+end
+
+function ENT:CB_FireBolt(w, src, tgt, e, dist, spread, dmg)
+	if not CB.BoltRoom() then return false end
+	local x, y, z = tgt.x, tgt.y, tgt.z
+	if w.BoltLead > 0 then -- aim ahead along the ground (not up: jumps would throw it off)
+		local v = e:GetVelocity()
+		local t = dist / w.BoltSpeed * w.BoltLead
+		x, y = x + v.x * t, y + v.y * t
+	end
+	local dx, dy, dz = x - src.x, y - src.y, z - src.z
+	local d = sqrt(dx * dx + dy * dy + dz * dz)
+	if d < 1 then return false end
+	dx, dy, dz = dx / d, dy / d, dz / d
+	-- Spread: a random point in the cone, from the aim's right and up axes.
+	local hl = sqrt(dx * dx + dy * dy)
+	local rx, ry = 1, 0
+	if hl > 0.01 then rx, ry = dy / hl, -dx / hl end
+	local ux, uy, uz = ry * dz, -rx * dz, rx * dy - ry * dx
+	local a, m = Rand(0, TAU), sqrt(Rand(0, 1)) * spread
+	local ca, sa = cos(a) * m, sin(a) * m
+	dx, dy, dz = dx + rx * ca + ux * sa, dy + ry * ca + uy * sa, dz + uz * sa
+	d = sqrt(dx * dx + dy * dy + dz * dz)
+	vBolt:SetUnpacked(dx / d, dy / d, dz / d)
+
+	vFar:Set(vBolt)
+	vFar:Mul(w.MaxDist)
+	vFar:Add(src)
+	boltTr.start, boltTr.endpos, boltTr.filter = src, vFar, self
+	util.TraceLine(boltTr)
+	local far = vFar
+	if boltOut.Hit then
+		shotHit, shotHitDist = boltOut.Entity, boltOut.Fraction * w.MaxDist
+		if not mover(boltOut.Entity) then far = boltOut.HitPos end
+	end
+
+	shotFx:SetStart(src)
+	shotFx:SetOrigin(far)
+	shotFx:SetNormal(-vBolt)
+	shotFx:SetEntity(self)
+	shotFx:SetFlags(2)
+	shotFx:SetMaterialIndex(w.index)
+	util.Effect("cb_shot", shotFx, true, true)
+	count("fxShots")
+	CB.FireBolt(self, w, src, vBolt, dmg, src:Distance(far) + 16)
+	return true
+end
+
 -- Per tick while a burst is on. Returns true while there's still firing to do.
 function ENT:CB_FireTick(now)
 	if self.cb_burstLeft <= 0 then return false end
@@ -174,18 +235,21 @@ function ENT:CB_FireTick(now)
 	local spread = tan(rad(w.Spread * (moving and w.MoveSpread or 1)))
 	vSpread:SetUnpacked(spread, spread, 0)
 	local f = math.Clamp((dist - w.RangeMin) / math.max(w.Range - w.RangeMin, 1), 0, 1)
-	bullet.Attacker = self
-	bullet.Src = src
-	bullet.Dir = vDir
-	bullet.Spread = vSpread
-	bullet.Damage = (w.Damage + (w.DamageMin - w.Damage) * f) * cv_dmg:GetFloat()
-	bullet.Distance = w.MaxDist
-	bullet.IgnoreEntity = self
-	bullet.AmmoType = ""
-	shotW = w
-	shotSrc:Set(src)
-	self:FireBullets(bullet) -- Callback sends the cb_shot effect (tracer + sound)
-	shotW = nil
+	local dmg = (w.Damage + (w.DamageMin - w.Damage) * f) * cv_dmg:GetFloat()
+	if not (w.Bolt and self:CB_FireBolt(w, src, tgt, e, dist, spread, dmg)) then
+		bullet.Attacker = self
+		bullet.Src = src
+		bullet.Dir = vDir
+		bullet.Spread = vSpread
+		bullet.Damage = dmg
+		bullet.Distance = w.MaxDist
+		bullet.IgnoreEntity = self
+		bullet.AmmoType = ""
+		shotW = w
+		shotSrc:Set(src)
+		self:FireBullets(bullet) -- Callback sends the cb_shot effect (tracer + sound)
+		shotW = nil
+	end
 	self:CB_FireGesture()
 	count("shots")
 	local ms = (SysTime() - t0) * 1000

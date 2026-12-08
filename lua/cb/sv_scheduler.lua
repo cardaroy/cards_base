@@ -101,6 +101,7 @@ hook.Add("Think", "cb_scheduler", function()
 	stats.tick = tick
 	if (stats.los or 0) > (stats.losMax or 0) then stats.losMax = stats.los end
 	stats.traces, stats.routes, stats.routeMsTick, stats.los = 0, 0, 0, 0
+	if CB.BoltsThink then CB.BoltsThink(CurTime()) end -- blaster bolts in flight (cb/sv_bolts.lua)
 	if n == 0 then return end
 
 	local t0 = SysTime()

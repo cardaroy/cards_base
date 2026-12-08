@@ -13,6 +13,11 @@
 --   Sound, SoundLevel, Tracer                 Sound = wav path or { paths } (random); Tracer = effect
 --                                             name (Lua effects work)
 --   BoltColor, BoltSpeed, BoltLength          with Tracer = "cb_bolt": our own bolt in that colour
+--   Bolt = true                               a real moving bolt (cb/sv_bolts.lua): flies at
+--                                             BoltSpeed (default 4500) and does its damage where it
+--                                             lands, so it can be dodged. Tracer is forced to cb_bolt
+--   BoltLead                                  0-1: how much of the target's movement over the bolt's
+--                                             flight time the shooter aims ahead (default 0)
 --   DamageType
 --   ParticleFile, Particles = { { name, attach }, ... }  looping particles on the unit's model
 --     attachments, started on each client (no networking); the file is registered here
@@ -35,6 +40,11 @@ function CB.RegisterWeapon(id, def)
 	def.MaxDist = def.MaxDist or 8000
 	def.SoundLevel = def.SoundLevel or 90
 	def.DamageType = def.DamageType or DMG_BULLET
+	if def.Bolt then
+		def.Tracer = "cb_bolt"
+		def.BoltSpeed = def.BoltSpeed or 4500
+		def.BoltLead = def.BoltLead or 0
+	end
 	local old = CB.Weapons[id]
 	def.index = old and old.index or #CB.WeaponList + 1
 	CB.WeaponList[def.index] = def
@@ -68,6 +78,8 @@ CB.RegisterWeapon("dc15a", {
 -- merged), sounds from arccw_cgi_k_e5 (ArcCW CGI Republic pack). Its ArcCW tracer
 -- "new_tracer_red" is a physical-bullet profile, not an effect, so it uses cb_bolt in red.
 -- Player version: 42-27 damage, 400 RPM. NPC version: like the DC-15A, a bit faster and weaker.
+-- Real moving bolts (dodgeable): 4500 u/s, so about 0.5 s over 2000 units; aims a third of the way
+-- ahead of a moving target.
 CB.RegisterWeapon("e5", {
 	Name = "E-5",
 	WorldModel = "models/vj_base/weapons/w_e5.mdl",
@@ -86,6 +98,7 @@ CB.RegisterWeapon("e5", {
 	},
 	SoundLevel = 90,
 	Tracer = "cb_bolt", BoltColor = Color(255, 25, 25),
+	Bolt = true, BoltSpeed = 4500, BoltLead = 0.35,
 })
 
 -- Melee weapons: Melee = true. The base plays one of MeleeAnims (activities or sequence names,
@@ -196,3 +209,26 @@ CB.RegisterProjectile("thermal_det", {
 	Glow = Color(255, 40, 40),
 	Shake = { 10, 150, 0.8, 1500 },
 })
+
+-- Client: armour spark and sound when a cb shot or bolt hits an armoured cb NPC with a damage
+-- type its armour takes (cb_shot for instant shots, cb_bolt for moving bolts). At most one per
+-- unit every 0.15 s.
+if CLIENT then
+	CB.FxStats = CB.FxStats or { shots = 0, skipped = 0, sparks = 0 }
+	function CB.ArmorSpark(ent, pos, normal)
+		local a = IsValid(ent) and ent.CB_Hurt and ent.CB_Hurt.Armor
+		local now = CurTime()
+		if not a or now < (ent.cb_sparkAt or 0) then return end
+		ent.cb_sparkAt = now + 0.15
+		CB.FxStats.sparks = CB.FxStats.sparks + 1
+		if a.Spark then
+			local ed = EffectData()
+			ed:SetOrigin(pos)
+			ed:SetNormal(normal)
+			ed:SetMagnitude(3)
+			ed:SetScale(1)
+			util.Effect("ElectricSpark", ed)
+		end
+		if a.Sound then EmitSound(a.Sound, pos, ent:EntIndex()) end
+	end
+end

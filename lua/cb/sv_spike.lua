@@ -233,6 +233,11 @@ cmd("cb_spike_stats", function(ply)
 	if (s.shotMsMax or 0) > 0 then
 		out(ply, "[cb] slowest shot %.3f ms, hit %s", s.shotMsMax, s.shotMax or "?")
 	end
+	if (s.bolts or 0) > 0 then
+		out(ply, "[cb] bolts: %d fired, %d hit something that can be hurt (%.0f%%), %d traces, at most %d in flight (cap %d)",
+			s.bolts, s.boltHits or 0, 100 * (s.boltHits or 0) / s.bolts, s.boltTraces or 0, s.boltsMax or 0,
+			GetConVar("cb_bolt_max"):GetInt())
+	end
 	if (s.grenades or 0) > 0 or (s.grenadeAlly or 0) > 0 or (s.grenadeBlocked or 0) > 0 then
 		out(ply, "[cb] grenades: %d thrown, %d held back (ally near the spot), %d held back (arc blocked)",
 			s.grenades or 0, s.grenadeAlly or 0, s.grenadeBlocked or 0)
@@ -278,6 +283,7 @@ cmd("cb_spike_stats", function(ply)
 	s.stuns = 0
 	s.coverFlanked = 0
 	s.grenades, s.grenadeAlly, s.grenadeBlocked = 0, 0, 0
+	s.bolts, s.boltHits, s.boltTraces, s.boltsMax = 0, 0, 0, 0
 	s.shotMsMax, s.shotMax = 0, nil
 	s.fxShots, s.fxSparks, s.fxEvents, s.fxSince = 0, 0, 0, CurTime()
 	s.budgetHits = 0

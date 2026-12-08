@@ -3,6 +3,8 @@
 -- the target), that unit's armour spark and sound. Everything is skipped beyond
 -- cb_fx_shot_dist from the viewer, so far-off fights cost nothing to draw.
 --   Start = muzzle, Origin = hit position, Normal = hit normal, MaterialIndex = weapon index
+--   Flag 2 = a moving bolt (cb/sv_bolts.lua): Entity = the shooter, Origin = the farthest it can
+--   fly; cb_bolt finds what it hits on its way, as the server does.
 
 local cv_dist = CreateClientConVar("cb_fx_shot_dist", "6000", true, false, "cb NPC shots farther than this from you draw no tracer and play no sound", 500, 30000)
 
@@ -31,26 +33,11 @@ function EFFECT:Init(data)
 		ed:SetOrigin(hit)
 		ed:SetNormal(data:GetNormal())
 		ed:SetMaterialIndex(data:GetMaterialIndex()) -- weapon index, for cb_bolt
+		ed:SetFlags(data:GetFlags())
+		ed:SetEntity(data:GetEntity())
 		util.Effect(w.Tracer, ed)
 	end
-	if bit.band(data:GetFlags(), 1) ~= 0 then
-		local ent = data:GetEntity()
-		local a = IsValid(ent) and ent.CB_Hurt and ent.CB_Hurt.Armor
-		local now = CurTime()
-		if a and now >= (ent.cb_sparkAt or 0) then
-			ent.cb_sparkAt = now + 0.15
-			fs.sparks = fs.sparks + 1
-			if a.Spark then
-				local ed = EffectData()
-				ed:SetOrigin(hit)
-				ed:SetNormal(data:GetNormal())
-				ed:SetMagnitude(3)
-				ed:SetScale(1)
-				util.Effect("ElectricSpark", ed)
-			end
-			if a.Sound then EmitSound(a.Sound, hit, ent:EntIndex()) end
-		end
-	end
+	if bit.band(data:GetFlags(), 1) ~= 0 then CB.ArmorSpark(data:GetEntity(), hit, data:GetNormal()) end
 end
 
 function EFFECT:Think() return false end
