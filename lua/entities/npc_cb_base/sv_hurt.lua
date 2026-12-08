@@ -63,7 +63,7 @@ end
 
 function ENT:CB_Flinch(dmg, now)
 	local f = self.CB_Hurt and self.CB_Hurt.Flinch
-	if not f or self.cb_leap or now < (self.cb_nextFlinch or 0) then return end
+	if not f or self.cb_leap or self.cb_stun or now < (self.cb_nextFlinch or 0) then return end
 	if dmg:GetDamage() < (f.MinDamage or 5) then return end
 	if f.Types and band(dmg:GetDamageType(), f.Types) == 0 then return end
 	if math.random() > (f.Chance or 0.4) then return end

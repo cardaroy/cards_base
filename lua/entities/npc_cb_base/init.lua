@@ -4,6 +4,7 @@ include("shared.lua")
 include("sv_tactics.lua")
 include("sv_combat.lua")
 include("sv_hurt.lua")
+include("sv_stun.lua")
 
 util.AddNetworkString("cb_ragdoll")
 
@@ -40,6 +41,7 @@ ENT.CB_Weapon       = nil             -- weapon id from cb/sh_weapons.lua (nil =
 --     motion) used for sidesteps, plus a random dodge every min..max s with an enemy in view
 --   Leap = { jump = spec, glide = spec, land = spec }  leap launch / in air / landing
 --   RunBack = sequence name: run backwards while facing the enemy (units that can't strafe)
+--   Stun = { start = spec, loop = spec, stop = spec } | spec  shut-down while stunned (sv_stun.lua)
 ENT.CB_Anims        = {}
 ENT.CB_RangeAttack  = nil             -- projectile attack (sv_combat.lua: CB_RangeThink)
 ENT.CB_Hurt         = nil             -- damage response: armour, flinch, death anims (sv_hurt.lua)
@@ -290,6 +292,8 @@ end
 
 -- Called by the global scheduler, round-robin, at most every cb_proc_interval.
 function ENT:CB_Process(now)
+	-- Stunned (Droid Popper or CB_Stun): shut down, nothing else runs.
+	if (self.cb_stun or (self.DroidStunnedUntil and now < self.DroidStunnedUntil)) and self:CB_StunThink(now) then return end
 	if self.cb_actMap and not self.cb_posed and not self.cb_tickWork then
 		self:CB_PoseForward()
 		self.cb_posed = self.cb_ppX >= 0

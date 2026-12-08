@@ -27,6 +27,8 @@ CB.RegisterUnit("spike_magna", {
 		DodgeRandom = { 5, 10 },
 		Leap = { jump = "vjseq_TakeOff", glide = ACT_GLIDE, land = "vjseq_Land" },
 		RunBack = "RunBackward",
+		-- Stunned (Droid Popper): powers down, slumps, powers back up as the stun ends.
+		Stun = { start = "vjseq_Shutdown", loop = "vjseq_ShutdownBreathe", stop = "vjseq_Startup" },
 	},
 	-- Damage response as the VJ magnaguard: bullets, slashes and clubs do a quarter damage (armour
 	-- sound, no sparks). Shock damage (stun rounds) makes it twitch; deaths play the model's own animations.

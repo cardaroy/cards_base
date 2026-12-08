@@ -4,6 +4,7 @@
 --   cb_spike_dodge [face]                    aimed NPC (or all) hops to a trace-picked spot now
 --   cb_spike_autododge <0|1> [face]          all NPCs hop every 3-6 s ("face" = keep facing you)
 --   cb_spike_anim <spec> [lock]              aimed NPC plays a VJ-style spec: ACT_X, 123, vjseq_x, vjges_x, name
+--   cb_spike_stun [secs]                     aimed NPC (or all) is stunned, as by the Droid Popper (default 8)
 --   cb_spike_anims                           dump aimed NPC's sequences (server view) to your console
 --   cb_spike_stats                           RunAI rate, move fails, scheduler cost
 --   cb_spike_clear                           remove every cb NPC
@@ -16,7 +17,7 @@ end
 -- Permission per command: see sv_perms.lua (gmodadminsuite OpenPermissions).
 local PERM = {
 	cb_spike_spawn = "spawn", cb_spike_clear = "spawn",
-	cb_spike_goto = "command", cb_spike_dodge = "command", cb_spike_autododge = "command", cb_spike_anim = "command",
+	cb_spike_goto = "command", cb_spike_dodge = "command", cb_spike_autododge = "command", cb_spike_anim = "command", cb_spike_stun = "command",
 	cb_spike_anims = "debug", cb_spike_stats = "debug",
 }
 
@@ -50,6 +51,16 @@ local function targets(ply)
 	if tr and IsValid(tr.Entity) and tr.Entity.IsCBNPC then return { tr.Entity }, tr end
 	return CB.List, tr
 end
+
+cmd("cb_spike_stun", function(ply, args)
+	local secs = math.Clamp(tonumber(args[1]) or 8, 0.5, 60)
+	local list = targets(ply)
+	local n = 0
+	for _, npc in ipairs(list) do
+		if IsValid(npc) and not npc.cb_dead then npc:CB_Stun(secs) n = n + 1 end
+	end
+	out(ply, "[cb] stunned %d NPC(s) for %.1f s", n, secs)
+end)
 
 cmd("cb_spike_spawn", function(ply, args)
 	local class = args[1] or "npc_cb_spike_clone"
@@ -197,6 +208,9 @@ cmd("cb_spike_stats", function(ply)
 	if (s.swings or 0) > 0 then
 		out(ply, "[cb] melee: %d swings, %d hit, %d missed", s.swings, s.meleeHits or 0, s.meleeMisses or 0)
 	end
+	if (s.stuns or 0) > 0 then
+		out(ply, "[cb] stuns: %d", s.stuns)
+	end
 	if (s.leaps or 0) > 0 then
 		out(ply, "[cb] leaps: %d, %d missed the landing", s.leaps, s.leapFails or 0)
 	end
@@ -229,6 +243,7 @@ cmd("cb_spike_stats", function(ply)
 	s.shots, s.fireMs = 0, 0
 	s.swings, s.meleeHits, s.meleeMisses = 0, 0, 0
 	s.rangeAttacks, s.projectiles = 0, 0
+	s.stuns = 0
 	s.fxShots, s.fxSparks, s.fxEvents, s.fxSince = 0, 0, 0, CurTime()
 	s.budgetHits = 0
 	s.losMax, s.perceive = 0, 0
