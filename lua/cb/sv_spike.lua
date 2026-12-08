@@ -253,16 +253,19 @@ cmd("cb_spike_stats", function(ply)
 		out(ply, "[cb] slowest shot %.3f ms, hit %s", s.shotMsMax, s.shotMax or "?")
 	end
 	if (s.bolts or 0) > 0 then
-		out(ply, "[cb] bolts: %d fired, %d hit something that can be hurt (%.0f%%), %d traces, at most %d in flight (cap %d), slowest tick %.3f ms",
-			s.bolts, s.boltHits or 0, 100 * (s.boltHits or 0) / s.bolts, s.boltTraces or 0, s.boltsMax or 0,
-			GetConVar("cb_bolt_max"):GetInt(), s.boltMsMax or 0)
+		out(ply, "[cb] bolts: %d fired, %d hit an enemy or bystander (%.0f%%), %d stopped by an ally, %d traces, at most %d in flight (cap %d), slowest tick %.3f ms (hits %.3f ms)",
+			s.bolts, s.boltHits or 0, 100 * (s.boltHits or 0) / s.bolts, s.boltAlly or 0, s.boltTraces or 0, s.boltsMax or 0,
+			GetConVar("cb_bolt_max"):GetInt(), s.boltMsMax or 0, s.boltHitMsMax or 0)
+	end
+	if (s.friendlyBlocked or 0) > 0 then
+		out(ply, "[cb] friendly fire blocked: %d hits (cb_friendly_fire %d)", s.friendlyBlocked, GetConVar("cb_friendly_fire"):GetInt())
 	end
 	if (s.grenades or 0) > 0 or (s.grenadeAlly or 0) > 0 or (s.grenadeBlocked or 0) > 0 then
 		out(ply, "[cb] grenades: %d thrown, held back: %d ally near the spot, %d arc blocked, %d target had one recently (cb_grenade_target_gap %d s)",
 			s.grenades or 0, s.grenadeAlly or 0, s.grenadeBlocked or 0, s.grenadeTarget or 0, GetConVar("cb_grenade_target_gap"):GetInt())
 	end
-	if (s.coverStarts or 0) > 0 then
-		out(ply, "[cb] cover: %d starts, %d hides, %d peeks", s.coverStarts or 0, s.coverHides or 0, s.t_peek or 0)
+	if (s.coverStarts or 0) > 0 or (s.coverNoSpot or 0) > 0 then
+		out(ply, "[cb] cover: %d starts, %d hides, %d peeks, %d tries found no hidden spot", s.coverStarts or 0, s.coverHides or 0, s.t_peek or 0, s.coverNoSpot or 0)
 		local why = {}
 		for k, v in SortedPairs(s.coverEnd or {}) do why[#why + 1] = string.format("%s %d", k, v) end
 		if #why > 0 then out(ply, "[cb] cover left: %s", table.concat(why, ", ")) end
@@ -306,6 +309,7 @@ cmd("cb_spike_stats", function(ply)
 	s.coverStarts, s.coverHides, s.coverEnd = 0, 0, {}
 	s.grenades, s.grenadeAlly, s.grenadeBlocked, s.grenadeTarget = 0, 0, 0, 0
 	s.bolts, s.boltHits, s.boltTraces, s.boltsMax, s.boltMsMax = 0, 0, 0, 0, 0
+	s.boltAlly, s.boltHitMsMax, s.friendlyBlocked, s.coverNoSpot = 0, 0, 0, 0
 	s.shotMsMax, s.shotMax = 0, nil
 	s.fxShots, s.fxSparks, s.fxEvents, s.fxSince = 0, 0, 0, CurTime()
 	s.budgetHits = 0

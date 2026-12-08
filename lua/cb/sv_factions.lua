@@ -79,6 +79,26 @@ function CB.Hostile(fa, fb)
 	return true
 end
 
+-- Same faction or allied (both known). Neutral is neither.
+function CB.Friendly(fa, fb)
+	if not fa or not fb then return false end
+	if fa == fb then return fa ~= "neutral" end
+	local al = CB.Allied[fa]
+	return al and al[fb] or false
+end
+
+-- No friendly fire from cb NPCs: their shots, bolts and grenades don't hurt their own side
+-- (players included). Crowds of riflemen otherwise shoot each other in the back.
+local cv_ff = CreateConVar("cb_friendly_fire", "0", FCVAR_ARCHIVE, "cb NPC damage hurts their own and allied factions", 0, 1)
+hook.Add("EntityTakeDamage", "cb_friendly_fire", function(target, dmg)
+	local att = dmg:GetAttacker()
+	if not (IsValid(att) and att.IsCBNPC) or att == target or cv_ff:GetBool() then return end
+	if CB.Friendly(att.cb_faction, CB.FactionOf(target)) then
+		CB.Stats.friendlyBlocked = (CB.Stats.friendlyBlocked or 0) + 1
+		return true
+	end
+end)
+
 ---------------------------------------------------------------------------
 -- cb_faction [player|^|me] [faction|reset]   (^ = the player you aim at)
 ---------------------------------------------------------------------------

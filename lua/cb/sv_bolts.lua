@@ -48,8 +48,14 @@ function CB.FireBolt(att, w, src, dir, dmg, maxDist)
 end
 
 local function hit(b, ent, pos)
-	count("boltHits")
 	local att, w = b.att, b.w
+	-- An ally in the way stops the bolt but takes nothing (cb_friendly_fire off): skip the
+	-- damage call and every hook it would run.
+	if IsValid(att) and not GetConVar("cb_friendly_fire"):GetBool() and CB.Friendly(att.cb_faction, CB.FactionOf(ent)) then
+		count("boltAlly")
+		return
+	end
+	count("boltHits")
 	if IsValid(att) then
 		vSrc:Set(b.dir)
 		vSrc:Mul(-12)
@@ -82,7 +88,7 @@ function CB.BoltsThink(now)
 	lastT = now
 	local n = #live
 	if n == 0 or dt <= 0 then return end
-	local traces = 0
+	local traces, hitT = 0, 0
 	local i = 1
 	while i <= n do
 		local b = live[i]
@@ -99,7 +105,11 @@ function CB.BoltsThink(now)
 		local done = final
 		if out.Hit then
 			local e = out.Entity
-			if IsValid(e) then hit(b, e, out.HitPos) end
+			if IsValid(e) then
+				local t = SysTime()
+				hit(b, e, out.HitPos)
+				hitT = hitT + SysTime() - t
+			end
 			done = true
 		end
 		if done then
@@ -115,6 +125,8 @@ function CB.BoltsThink(now)
 		end
 	end
 	count("boltTraces", traces)
+	-- Time spent applying hits this tick (damage hooks, deaths); the rest of the tick is traces.
+	if hitT * 1000 > (CB.Stats.boltHitMsMax or 0) then CB.Stats.boltHitMsMax = hitT * 1000 end
 end
 
 -- Map cleanup removes everything the bolts could hit; drop them too.

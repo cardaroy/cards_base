@@ -219,6 +219,7 @@ function ENT:CB_Decide(now)
 				self:CB_CoverStart(spot, enemy, now) -- hide and peek: sv_cover.lua
 				return true
 			end
+			CB.Stats.coverNoSpot = (CB.Stats.coverNoSpot or 0) + 1
 		end
 		if roll < 0.55 then
 			if self.cb_flankSide == nil or now > (self.cb_flankUntil or 0) then
