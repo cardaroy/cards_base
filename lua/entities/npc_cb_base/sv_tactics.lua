@@ -315,6 +315,21 @@ function ENT:CB_Decide(now)
 			return true
 		end
 
+		-- The gun is blocked right in front (sv_combat CB_ShotClear) though the eyes see it: a short
+		-- side step to get a clear line, alternating sides.
+		if not melee and now - (self.cb_muzzleBlocked or 0) < 1 then
+			self.cb_muzzleBlocked = nil
+			self.cb_repoSide = not self.cb_repoSide
+			local spot = CB.PickAlong(self, bearing, self.cb_repoSide and FLANK_L or FLANK_R, math.Rand(80, 200), 60, 8)
+				or CB.PickAlong(self, bearing, self.cb_repoSide and FLANK_R or FLANK_L, math.Rand(80, 200), 60, 8)
+			if spot then
+				self:CB_SetTactic("reposition")
+				self:CB_MoveDirect(spot, true, enemy)
+				self.cb_nextDecide = now + 0.6
+				return true
+			end
+		end
+
 		local roll = math.random()
 		local hp = self:Health() / math.max(self:GetMaxHealth(), 1)
 		if now > (self.cb_nextCover or 0) and (hp < 0.5 or roll < self.CB_CoverChance) then

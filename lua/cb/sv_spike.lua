@@ -234,8 +234,8 @@ cmd("cb_spike_stats", function(ply)
 		out(ply, "[cb] direct moves: %d, %d blocked/timed out (cb_direct_dodge %d)", s.directMoves, s.directFails or 0, CB.cv_directDodge:GetInt())
 	end
 	if (s.shots or 0) > 0 then
-		out(ply, "[cb] shots: %d, avg %.3f ms each, %d bursts stopped by a wall or ally in the way (cb_combat %d, cb_damage_scale %.2f)", s.shots,
-			(s.fireMs or 0) / s.shots, s.shotsBlocked or 0, GetConVar("cb_combat"):GetInt(), GetConVar("cb_damage_scale"):GetFloat())
+		out(ply, "[cb] shots: %d, avg %.3f ms each, %d bursts stopped by a wall or ally in the way, %d held because the gun was blocked up close (cb_combat %d, cb_damage_scale %.2f)", s.shots,
+			(s.fireMs or 0) / s.shots, s.shotsBlocked or 0, s.muzzleBlocked or 0, GetConVar("cb_combat"):GetInt(), GetConVar("cb_damage_scale"):GetFloat())
 	end
 	do
 		local secs = math.max(CurTime() - (s.fxSince or CurTime()), 1)
@@ -309,7 +309,7 @@ cmd("cb_spike_stats", function(ply)
 	s.routeOk, s.routeFails = 0, 0
 	s.directMoves, s.directFails = 0, 0
 	s.leaps, s.leapFails = 0, 0
-	s.shots, s.fireMs, s.shotsBlocked = 0, 0, 0
+	s.shots, s.fireMs, s.shotsBlocked, s.muzzleBlocked = 0, 0, 0, 0
 	s.swings, s.meleeHits = 0, 0
 	s.rangeAttacks, s.projectiles = 0, 0
 	s.stuns = 0

@@ -142,24 +142,28 @@ end
 --    first thing in the way and stops just short of it; only directions that met something
 --    are checked for sight. Toward the threat and to the sides first.
 local COVER_OFFSETS = { 180, 150, -150, 120, -120, 90, -90, 60, -60 } -- from "away from threat"
-local PROP_OFFS = { 0, 35, -35 }
+local PROP_OFFS = { 0, 40, -40, 80, -80 } -- round the prop from "straight behind it"
 local COVER_CLASSES = { prop_physics = true, prop_physics_multiplayer = true, prop_physics_override = true,
 	prop_dynamic = true, prop_dynamic_override = true, func_physbox = true }
 local props = {}
 
+-- Props that can hide a unit standing (or crouching) at floor height pz: world bounds (so a
+-- rotated or tipped prop measures right), resting near our level, top at least h + 8 above our
+-- floor, 24+ units wide. Nearest first.
 local function coverProps(pos, maxDist, h)
 	local n = 0
+	local pz = pos.z
 	for _, e in ipairs(ents.FindInSphere(pos, maxDist)) do
 		if COVER_CLASSES[e:GetClass()] then
-			local mn, mx = e:OBBMins(), e:OBBMaxs()
-			local sx, sy, sz = mx.x - mn.x, mx.y - mn.y, mx.z - mn.z
-			if sz >= math.min(h, 40) - 6 and math.max(sx, sy) >= 24 then
+			local mn, mx = e:WorldSpaceAABB()
+			local sx, sy = mx.x - mn.x, mx.y - mn.y
+			if mx.z >= pz + h + 8 and mn.z <= pz + 24 and math.max(sx, sy) >= 24 then
 				n = n + 1
-				local c = e:WorldSpaceCenter()
 				props[n] = props[n] or {}
 				local p = props[n]
-				p.x, p.y, p.r = c.x, c.y, 0.5 * sqrt(sx * sx + sy * sy) -- r: rotation-proof footprint
-				p.d = (c.x - pos.x) ^ 2 + (c.y - pos.y) ^ 2
+				p.x, p.y = (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5
+				p.r = 0.5 * math.max(sx, sy) -- AABB half-width: the spot sits just past the box
+				p.d = (p.x - pos.x) ^ 2 + (p.y - pos.y) ^ 2
 			end
 		end
 	end
@@ -168,66 +172,70 @@ local function coverProps(pos, maxDist, h)
 	return n
 end
 
+-- Walk from (px, py, pz) to (sx, sy): straight, or round the prop's side (either side, nearer to
+-- us first). Returns ex, ey, ez, via (Vector or nil), traces used; nil when neither works.
+local function reachSpot(npc, px, py, pz, sx, sy, p, budget)
+	local dx, dy = sx - px, sy - py
+	local d = sqrt(dx * dx + dy * dy)
+	if d < 24 then return px, py, pz, nil, 0 end -- already there
+	local ex, ey, ez, used = probe(npc, px, py, pz, dx / d, dy / d, d + 16, d - 24, 0.25, budget)
+	if ex then return ex, ey, ez, nil, used end
+	-- Side points: off the prop, perpendicular to our line to the spot.
+	local nx, ny = -dy / d, dx / d
+	local first = (nx * (px - p.x) + ny * (py - p.y)) >= 0 and 1 or -1
+	for _, sgn in ipairs({ first, -first }) do
+		if used + 6 > budget then break end
+		local vx, vy = p.x + nx * sgn * (p.r + 30), p.y + ny * sgn * (p.r + 30)
+		local wx, wy = vx - px, vy - py
+		local wd = sqrt(wx * wx + wy * wy)
+		if wd > 24 then
+			local ax, ay, az, u = probe(npc, px, py, pz, wx / wd, wy / wd, wd + 16, wd - 24, 0.25, budget - used)
+			used = used + u
+			if ax then
+				local tx, ty = sx - ax, sy - ay
+				local td = sqrt(tx * tx + ty * ty)
+				if td < 24 then return ax, ay, az, nil, used end
+				local bx, by, bz, u2 = probe(npc, ax, ay, az, tx / td, ty / td, td + 16, td - 24, 0.25, budget - used)
+				used = used + u2
+				if bx then return bx, by, bz, Vector(ax, ay, az), used end
+			end
+		end
+	end
+	return nil, nil, nil, nil, used
+end
+
 function CB.FindCover(npc, threat, minDist, maxDist, maxTraces, h)
+	h = h or 48
 	local pos = npc:GetPos()
 	local tp = threat:GetPos()
 	local px, py, pz = pos.x, pos.y, pos.z
 	local used = 0
-	local nProps, tried, blocked, seen = coverProps(pos, maxDist, h or 48), 0, 0, 0
+	local nProps, tried, blocked, seen = coverProps(pos, maxDist, h), 0, 0, 0
+	local vSpot = Vector()
 
-	-- 1. behind props
+	-- 1. behind props: sight first (1 trace), walking only for spots that hide
 	for i = 1, nProps do
 		local p = props[i]
 		local ax, ay = p.x - tp.x, p.y - tp.y
-		local al = sqrt(ax * ax + ay * ay)
-		if al > 1 then
+		if ax * ax + ay * ay > 1 then
 			local base = deg(atan2(ay, ax))
 			for k = 1, #PROP_OFFS do
 				if used + 2 > maxTraces then break end
 				local a = rad(base + PROP_OFFS[k])
-				local sx, sy = p.x + cos(a) * (p.r + 30), p.y + sin(a) * (p.r + 30)
-				local dx, dy = sx - px, sy - py
-				local d = sqrt(dx * dx + dy * dy)
+				local sx, sy = p.x + cos(a) * (p.r + 28), p.y + sin(a) * (p.r + 28)
 				tried = tried + 1
-				if d < 24 then -- already there
-					used = used + 1
-					local spot = Vector(px, py, pz)
-					if CB.HiddenFrom(spot, threat, h) then return spot, "prop", "" end
+				vSpot:SetUnpacked(sx, sy, pz)
+				used = used + 1 -- HiddenFrom counts itself in CB.Stats
+				if not CB.HiddenFrom(vSpot, threat, h) then
 					seen = seen + 1
 				else
-					local ex, ey, ez, u = probe(npc, px, py, pz, dx / d, dy / d, d + 16, d - 24, 0.25, maxTraces - used)
+					local ex, ey, ez, via, u = reachSpot(npc, px, py, pz, sx, sy, p, maxTraces - used)
 					used = used + u
 					stats(u)
-					local via
-					if not ex and k == 1 and used + 6 <= maxTraces then
-						-- The straight walk goes through the prop (we're on the threat's side): go
-						-- round its side nearer to us, then in behind it.
-						local pa = rad(base + ((sin(rad(base)) * (px - p.x) - cos(rad(base)) * (py - p.y)) < 0 and 90 or -90))
-						local vx, vy = p.x + cos(pa) * (p.r + 30), p.y + sin(pa) * (p.r + 30)
-						local wx, wy = vx - px, vy - py
-						local wd = sqrt(wx * wx + wy * wy)
-						if wd > 24 then
-							local ax2, ay2, az2, u2 = probe(npc, px, py, pz, wx / wd, wy / wd, wd + 16, wd - 24, 0.25, maxTraces - used)
-							used = used + u2
-							stats(u2)
-							if ax2 then
-								local tx, ty = sx - ax2, sy - ay2
-								local td = sqrt(tx * tx + ty * ty)
-								local bx, by, bz, u3 = probe(npc, ax2, ay2, az2, tx / td, ty / td, td + 16, td - 24, 0.25, maxTraces - used)
-								used = used + u3
-								stats(u3)
-								if bx then ex, ey, ez, via = bx, by, bz, Vector(ax2, ay2, az2) end
-							end
-						end
-					end
 					if ex then
-						used = used + 1
-						local spot = Vector(ex, ey, ez)
-						if CB.HiddenFrom(spot, threat, h) then return spot, via and "prop (round the side)" or "prop", "", via end
-						seen = seen + 1
-					else
-						blocked = blocked + 1
+						return Vector(ex, ey, ez), via and "prop (round the side)" or "prop", "", via
 					end
+					blocked = blocked + 1
 				end
 			end
 		end

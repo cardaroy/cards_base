@@ -152,7 +152,16 @@ function ENT:CB_ShotClear(e, now)
 	util.TraceLine(shotTr)
 	CB.Stats.traces = CB.Stats.traces + 1
 	if not shotOut.Hit or shotOut.Entity == e then return true end
-	if src:Distance(shotOut.HitPos) >= src:Distance(tgt) - 48 then return true end
+	local hd = src:Distance(shotOut.HitPos)
+	if hd >= src:Distance(tgt) - 48 then return true end
+	-- Blocked right in front of the muzzle while the eyes see the enemy (a crate it stands
+	-- behind, an ally beside it): the enemy isn't hidden, the gun is. Step aside for a clear
+	-- line (sv_tactics "reposition") instead of treating the enemy as gone.
+	if hd < 80 then
+		self.cb_muzzleBlocked = now
+		count("muzzleBlocked")
+		return false
+	end
 	self:CB_ShotBlocked(e, now)
 	return false
 end
@@ -282,7 +291,13 @@ function ENT:CB_FireTick(now)
 	-- This shot stopped well short of the enemy on something else (it ducked behind a wall, or an
 	-- ally stepped in): end the burst. A spread miss lands near or past the enemy, so it doesn't.
 	if not sup and shotHit ~= e and shotHitDist and shotHitDist < dist - 48 then
-		self:CB_ShotBlocked(e, now)
+		if shotHitDist < 80 then -- its own cover / an ally right in front: reposition, enemy still seen
+			self.cb_burstLeft = 0
+			self.cb_muzzleBlocked = now
+			count("muzzleBlocked")
+		else
+			self:CB_ShotBlocked(e, now)
+		end
 		shotHit, shotHitDist = nil, nil
 		return false
 	end
