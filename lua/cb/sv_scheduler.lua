@@ -101,10 +101,15 @@ hook.Add("Think", "cb_scheduler", function()
 	stats.tick = tick
 	if (stats.los or 0) > (stats.losMax or 0) then stats.losMax = stats.los end
 	stats.traces, stats.routes, stats.routeMsTick, stats.los = 0, 0, 0, 0
-	if CB.BoltsThink then CB.BoltsThink(CurTime()) end -- blaster bolts in flight (cb/sv_bolts.lua)
+	-- Blaster bolts in flight (cb/sv_bolts.lua); they outlive their shooters, so before the empty
+	-- check. Their time counts toward the tick (a bolt hit runs the target's damage hooks).
+	local tb = SysTime()
+	if CB.BoltsThink then CB.BoltsThink(CurTime()) end
+	tb = SysTime() - tb
+	if tb * 1000 > (stats.boltMsMax or 0) then stats.boltMsMax = tb * 1000 end
 	if n == 0 then return end
 
-	local t0 = SysTime()
+	local t0 = SysTime() - tb
 	local mem0 = collectgarbage("count")
 	local now = CurTime()
 	local tTier, tUp
@@ -203,8 +208,8 @@ hook.Add("Think", "cb_scheduler", function()
 	if ms > stats.msMax then
 		-- Remember what the worst tick was spent on (shown by cb_spike_stats).
 		stats.msMax = ms
-		stats.maxSplit = string.format("index %.3f%s / tier %.3f / upkeep %.3f / process %.3f ms (route builds %.3f ms), %d traces, %d LOS, %d routes, %d procs",
-			(tIdx - t0) * 1000, rebuilt and " (rebuilt)" or "", (tTier - tIdx) * 1000, (tUp - tTier) * 1000, (t1 - tUp) * 1000,
+		stats.maxSplit = string.format("bolts %.3f / index %.3f%s / tier %.3f / upkeep %.3f / process %.3f ms (route builds %.3f ms), %d traces, %d LOS, %d routes, %d procs",
+			tb * 1000, (tIdx - t0 - tb) * 1000, rebuilt and " (rebuilt)" or "", (tTier - tIdx) * 1000, (tUp - tTier) * 1000, (t1 - tUp) * 1000,
 			stats.routeMsTick or 0, stats.traces, stats.los or 0, stats.routes, done)
 		-- Lua memory dropping inside the tick = a GC step ran in it (its cost lands on us).
 		local freed = mem0 - collectgarbage("count")

@@ -20,6 +20,12 @@ local function count(k)
 	s[k] = (s[k] or 0) + 1
 end
 
+local function countEnd(reason)
+	local s = CB.Stats
+	s.coverEnd = s.coverEnd or {}
+	s.coverEnd[reason] = (s.coverEnd[reason] or 0) + 1
+end
+
 -- Player e aiming at npc, within a cone about 50 units wide at its distance.
 local function aimedBy(e, npc)
 	if not e:IsPlayer() then return false end
@@ -56,6 +62,7 @@ function ENT:CB_CoverStart(spot, enemy, now)
 		leaveT = now + Rand(10, 16), peeks = 0, maxPeeks = math.random(2, 4),
 	}
 	self:CB_SetTactic("cover")
+	count("coverStarts")
 	self:CB_MoveDirect(spot, true, enemy)
 	self.cb_nextDecide = now + 0.3
 end
@@ -63,6 +70,7 @@ end
 function ENT:CB_CoverEnd(reason, now)
 	if not self.cb_cover then return end
 	self.cb_cover = nil
+	countEnd(reason)
 	self:CB_SetCrouch(false)
 	self.cb_nextCover = (now or CurTime()) + Rand(5, 10)
 	CB.Debug(2, "%s leaves cover (%s)", tostring(self), reason)
@@ -70,11 +78,11 @@ end
 
 function ENT:CB_CoverHide(c, now)
 	if not CB.HiddenFrom(c.spot, c.enemy) then
-		count("coverFlanked")
-		self:CB_CoverEnd("flanked", now)
+		self:CB_CoverEnd(c.phase == "go" and "not hidden on arrival" or "flanked", now)
 		return nil
 	end
 	c.phase = "hide"
+	count("coverHides")
 	c.untilT = now + Rand(1.2, 2.5)
 	c.hideT = now
 	self.cb_burstLeft = 0
@@ -104,7 +112,7 @@ function ENT:CB_CoverThink(now, enemy)
 		c.low = map and map[ACT_CROUCHIDLE] and not CB.HiddenFrom(pos, enemy, 64) or false
 		if not c.low then
 			c.peekSpot = findPeek(self, enemy)
-			if not c.peekSpot then c.maxPeeks = 0 end -- nowhere to peek from: hide once, leave
+			if not c.peekSpot then c.maxPeeks, c.noPeek = 0, true end -- nowhere to peek from: hide once, leave
 		end
 		return self:CB_CoverHide(c, now)
 	elseif ph == "hide" then
@@ -113,7 +121,7 @@ function ENT:CB_CoverThink(now, enemy)
 			return nil
 		end
 		if now < c.untilT then return true end
-		if c.peeks >= c.maxPeeks then self:CB_CoverEnd("done", now) return nil end
+		if c.peeks >= c.maxPeeks then self:CB_CoverEnd(c.noPeek and "no peek spot" or "done", now) return nil end
 		c.peeks = c.peeks + 1
 		c.phase = "peek"
 		c.untilT = now + Rand(1.4, 2.4)

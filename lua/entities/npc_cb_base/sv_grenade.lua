@@ -17,6 +17,7 @@
 -- or when the arc is blocked (2 traces, counted against the movement trace budget).
 
 local sqrt, Rand, abs = math.sqrt, math.Rand, math.abs
+local cv_gap = CreateConVar("cb_grenade_target_gap", "6", FCVAR_ARCHIVE, "seconds after a cb grenade is thrown at someone before any cb NPC throws another at them", 0, 60)
 local near = {}
 local tr, trOut = { mask = MASK_SOLID }, {}
 tr.output = trOut
@@ -68,6 +69,9 @@ function ENT:CB_GrenadeThink(now, g)
 	if not vis and now - (self.cb_enemySeen or 0) > (g.MemoryTime or 4) then return false end
 	self.cb_nextGrenade = now + (g.CheckDelay or 1.5)
 	if math.random() > (g.Chance or 0.3) then return false end
+	-- One grenade per target per cb_grenade_target_gap across every cb NPC, so a crowd can't take
+	-- turns throwing into one player.
+	if now < (e.cb_grenadeAt or 0) then count("grenadeTarget") return false end
 	local def = CB.Projectiles[g.Projectile]
 	if not def then return false end
 
@@ -109,6 +113,7 @@ function ENT:CB_GrenadeThink(now, g)
 	end
 
 	self.cb_nextGrenade = now + Rand(g.Cooldown[1], g.Cooldown[2])
+	e.cb_grenadeAt = now + cv_gap:GetFloat()
 	self.cb_burstLeft = 0
 	local dur = g.Anim and self:PlayAnim(g.Anim, false, false, false) or 0
 	local rel = dur > 0 and dur * (g.ReleaseFrac or 0.5) or 0.3
