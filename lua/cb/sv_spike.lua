@@ -5,6 +5,7 @@
 --   cb_spike_autododge <0|1> [face]          all NPCs hop every 3-6 s ("face" = keep facing you)
 --   cb_spike_anim <spec> [lock]              aimed NPC plays a VJ-style spec: ACT_X, 123, vjseq_x, vjges_x, name
 --   cb_spike_stun [secs]                     aimed NPC (or all) is stunned, as by the Droid Popper (default 8)
+--   cb_spike_los                             aimed NPC -> you: what its sight trace and a bullet trace hit
 --   cb_spike_anims                           dump aimed NPC's sequences (server view) to your console
 --   cb_spike_stats                           RunAI rate, move fails, scheduler cost
 --   cb_spike_clear                           remove every cb NPC
@@ -20,7 +21,7 @@ end
 -- Permission per command: see sv_perms.lua (gmodadminsuite OpenPermissions).
 local PERM = {
 	cb_spike_spawn = "spawn", cb_spike_clear = "spawn",
-	cb_spike_goto = "command", cb_spike_dodge = "command", cb_spike_autododge = "command", cb_spike_anim = "command", cb_spike_stun = "command",
+	cb_spike_goto = "command", cb_spike_dodge = "command", cb_spike_autododge = "command", cb_spike_anim = "command", cb_spike_stun = "command", cb_spike_los = "debug",
 	cb_spike_anims = "debug", cb_spike_stats = "debug",
 }
 
@@ -54,6 +55,24 @@ local function targets(ply)
 	if tr and IsValid(tr.Entity) and tr.Entity.IsCBNPC then return { tr.Entity }, tr end
 	return CB.List, tr
 end
+
+cmd("cb_spike_los", function(ply)
+	local npc = aimed(ply)
+	if not IsValid(npc) or not IsValid(ply) then out(ply, "[cb] aim at a cb NPC") return end
+	local function show(name, mask, from)
+		local t = util.TraceLine({ start = from, endpos = ply:EyePos(), mask = mask, filter = npc })
+		local h = t.Entity
+		local what = not t.Hit and "nothing (clear)" or h == ply and "you (clear)"
+			or string.format("%s model %s, collision group %d, contents %d, %.0f u along", tostring(h),
+				IsValid(h) and h:GetModel() or "-", IsValid(h) and h:GetCollisionGroup() or -1, t.Contents or -1,
+				t.Fraction * from:Distance(ply:EyePos()))
+		out(ply, "[cb] %-22s %s", name, what)
+	end
+	show("sight (MASK_SIGHT)", CB.MASK_SIGHT, npc:EyePos())
+	show("old (MASK_BLOCKLOS)", MASK_BLOCKLOS, npc:EyePos())
+	show("bullet (MASK_SHOT)", MASK_SHOT, npc:WorldSpaceCenter())
+	out(ply, "[cb] perception says: enemy %s, visible %s", tostring(npc.cb_enemy), tostring(npc.cb_enemyVis))
+end)
 
 cmd("cb_spike_stun", function(ply, args)
 	local secs = math.Clamp(tonumber(args[1]) or 8, 0.5, 60)
@@ -196,8 +215,8 @@ cmd("cb_spike_stats", function(ply)
 		out(ply, "[cb] direct moves: %d, %d blocked/timed out (cb_direct_dodge %d)", s.directMoves, s.directFails or 0, CB.cv_directDodge:GetInt())
 	end
 	if (s.shots or 0) > 0 then
-		out(ply, "[cb] shots: %d, avg %.3f ms each (cb_combat %d, cb_damage_scale %.2f)", s.shots,
-			(s.fireMs or 0) / s.shots, GetConVar("cb_combat"):GetInt(), GetConVar("cb_damage_scale"):GetFloat())
+		out(ply, "[cb] shots: %d, avg %.3f ms each, %d bursts stopped by a wall or ally in the way (cb_combat %d, cb_damage_scale %.2f)", s.shots,
+			(s.fireMs or 0) / s.shots, s.shotsBlocked or 0, GetConVar("cb_combat"):GetInt(), GetConVar("cb_damage_scale"):GetFloat())
 	end
 	do
 		local secs = math.max(CurTime() - (s.fxSince or CurTime()), 1)
@@ -253,7 +272,7 @@ cmd("cb_spike_stats", function(ply)
 	s.routeOk, s.routeFails = 0, 0
 	s.directMoves, s.directFails = 0, 0
 	s.leaps, s.leapFails = 0, 0
-	s.shots, s.fireMs = 0, 0
+	s.shots, s.fireMs, s.shotsBlocked = 0, 0, 0
 	s.swings, s.meleeHits = 0, 0
 	s.rangeAttacks, s.projectiles = 0, 0
 	s.stuns = 0

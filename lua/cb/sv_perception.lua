@@ -22,7 +22,7 @@ st.los, st.losMax = 0, 0
 -- Line of sight
 ---------------------------------------------------------------------------
 local trOut = {}
-local trIn = { mask = MASK_BLOCKLOS, output = trOut }
+local trIn = { mask = CB.MASK_SIGHT, output = trOut }
 
 local function aimPoint(ent)
 	if ent:IsPlayer() then return ent:EyePos() end

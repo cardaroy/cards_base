@@ -12,5 +12,10 @@ function CB.Debug(level, fmt, ...)
 	if CB.cv_debug:GetInt() >= level then CB.Log(fmt, ...) end
 end
 
+-- Sight: what blocks AI line of sight, plus windows and debris-content props, so "can see" agrees
+-- with what stops a bullet (MASK_SHOT). With MASK_BLOCKLOS alone, NPCs saw through some prop walls
+-- and then shot into them.
+CB.MASK_SIGHT = bit.bor(MASK_BLOCKLOS, CONTENTS_WINDOW, CONTENTS_DEBRIS)
+
 -- Per-tick counters the spikes read (traces, routes). Reset by the scheduler.
 CB.Stats = CB.Stats or { traces = 0, routes = 0, tick = 0 }

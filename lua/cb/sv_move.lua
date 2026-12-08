@@ -29,7 +29,7 @@ local function isCreature(ent)
 	return ent:IsValid() and (ent:IsNPC() or ent:IsPlayer() or ent:IsNextBot())
 end
 trl.output = trlOut
-trl.mask = MASK_BLOCKLOS
+trl.mask = CB.MASK_SIGHT
 -- Reused vectors: no per-candidate Vector/Angle garbage.
 local vStart, vEnd, vUp, vDown, vA, vB = Vector(), Vector(), Vector(), Vector(), Vector(), Vector()
 local rad, cos, sin, atan2, deg, sqrt = math.rad, math.cos, math.sin, math.atan2, math.deg, math.sqrt

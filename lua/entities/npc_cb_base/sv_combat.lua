@@ -21,9 +21,10 @@ local shotW
 local NO_FX = { effects = false, damage = true }
 local band = bit.band
 local bullet = { Num = 1, Force = 1, Tracer = 0, HullSize = 0 }
-local shotHit -- what the current shot hit (for the slowest-shot stat)
+local shotHit, shotHitDist -- what the current shot hit and how far along (blocked check, stats)
 bullet.Callback = function(att, tr)
 	shotHit = tr.Entity
+	shotHitDist = tr.Fraction * (bullet.Distance or 56756)
 	local w = shotW
 	if not w then return NO_FX end
 	local flags, ent = 0, att
@@ -81,6 +82,7 @@ function ENT:CB_CombatThink(now)
 	local p, ep = self:GetPos(), e:GetPos()
 	local maxd = math.min(w.MaxDist, self.CB_Range[3] * 1.25)
 	if p:DistToSqr(ep) > maxd * maxd then return end
+	if not self:CB_ShotClear(e, now) then return end -- wall or ally in the line of fire
 	self.cb_burstLeft = math.random(w.Burst[1], w.Burst[2])
 	self.cb_nextShot = now
 	self.cb_gestLayer = nil
@@ -106,6 +108,31 @@ local function aimPoint(e)
 		return vAim
 	end
 	return e:WorldSpaceCenter()
+end
+
+-- The enemy can't be shot from here after all (a shot or the line check hit something first):
+-- end the burst and treat it as hidden until perception looks again, so tactics react
+-- (flank, investigate) instead of firing into the wall.
+function ENT:CB_ShotBlocked(e, now)
+	self.cb_burstLeft = 0
+	self.cb_enemyVis = false
+	if self.cb_losT then self.cb_losT[e], self.cb_losV[e] = now, false end
+	count("shotsBlocked")
+end
+
+local shotTr, shotOut = { mask = MASK_SHOT }, {}
+shotTr.output = shotOut
+-- Before a burst: one trace along the real line of fire (muzzle to aim point, what bullets hit).
+-- Blocked = something other than the enemy more than 48 units short of it.
+function ENT:CB_ShotClear(e, now)
+	local src, tgt = muzzle(self), aimPoint(e)
+	shotTr.start, shotTr.endpos, shotTr.filter = src, tgt, self
+	util.TraceLine(shotTr)
+	CB.Stats.traces = CB.Stats.traces + 1
+	if not shotOut.Hit or shotOut.Entity == e then return true end
+	if src:Distance(shotOut.HitPos) >= src:Distance(tgt) - 48 then return true end
+	self:CB_ShotBlocked(e, now)
+	return false
 end
 
 function ENT:CB_FireGesture()
@@ -163,6 +190,13 @@ function ENT:CB_FireTick(now)
 	count("shots")
 	local ms = (SysTime() - t0) * 1000
 	count("fireMs", ms)
+	-- This shot stopped well short of the enemy on something else (it ducked behind a wall, or an
+	-- ally stepped in): end the burst. A spread miss lands near or past the enemy, so it doesn't.
+	if shotHit ~= e and shotHitDist and shotHitDist < dist - 48 then
+		self:CB_ShotBlocked(e, now)
+		shotHit, shotHitDist = nil, nil
+		return false
+	end
 	-- Slowest shot and what it hit: a kill runs every death hook on the server inside our tick.
 	local s = CB.Stats
 	if ms > (s.shotMsMax or 0) then
@@ -170,7 +204,7 @@ function ENT:CB_FireTick(now)
 		s.shotMsMax = ms
 		s.shotMax = string.format("%s%s", tostring(h), (IsValid(h) and h:Health() <= 0) and " (killed)" or "")
 	end
-	shotHit = nil
+	shotHit, shotHitDist = nil, nil
 
 	self.cb_burstLeft = self.cb_burstLeft - 1
 	if self.cb_burstLeft > 0 then
