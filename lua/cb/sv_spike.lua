@@ -218,6 +218,9 @@ cmd("cb_spike_stats", function(ply)
 		out(ply, "[cb] grenades: %d thrown, %d held back (ally near the spot), %d held back (arc blocked)",
 			s.grenades or 0, s.grenadeAlly or 0, s.grenadeBlocked or 0)
 	end
+	if (s.t_cover or 0) > 0 then
+		out(ply, "[cb] cover: %d hides, %d peeks, %d left because flanked", s.t_cover or 0, s.t_peek or 0, s.coverFlanked or 0)
+	end
 	if (s.stuns or 0) > 0 then
 		out(ply, "[cb] stuns: %d", s.stuns)
 	end
@@ -254,6 +257,7 @@ cmd("cb_spike_stats", function(ply)
 	s.swings, s.meleeHits = 0, 0
 	s.rangeAttacks, s.projectiles = 0, 0
 	s.stuns = 0
+	s.coverFlanked = 0
 	s.grenades, s.grenadeAlly, s.grenadeBlocked = 0, 0, 0
 	s.shotMsMax, s.shotMax = 0, nil
 	s.fxShots, s.fxSparks, s.fxEvents, s.fxSince = 0, 0, 0, CurTime()

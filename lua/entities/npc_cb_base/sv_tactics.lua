@@ -4,6 +4,7 @@
 --   beyond max    chase     step toward ideal range (at most CB_MoveStep per move)
 --   inside min    retreat   step away, facing the enemy
 --   in the band   cover / flank / strafe / hold (ranged); engage = hold and face (melee)
+--                 cover then hides and peeks out to shoot (sv_cover.lua)
 -- Remembered (not visible): investigate the last known position, then search (hold).
 -- Aimed at by a player: sidestep (chance = CB_Agility, cooldown 1.5-3 s).
 --
@@ -96,6 +97,7 @@ function ENT:CB_Decide(now)
 	if not cv_tactics:GetBool() or not self.CB_Tactics then return false end
 	local enemy = self.cb_enemy
 	if not IsValid(enemy) then
+		self:CB_CoverEnd("no enemy", now)
 		self.cb_tactic = nil
 		return false -- caller falls back to idle / spike autododge
 	end
@@ -106,6 +108,11 @@ function ENT:CB_Decide(now)
 	if self.CurrentSchedule and not (self.cb_direct and self.cb_enemyVis
 		and (self.cb_tactic == "chase" or self.cb_tactic == "close")) then
 		return true
+	end
+
+	if self.cb_cover then
+		local handled = self:CB_CoverThink(now, enemy)
+		if handled then return true end
 	end
 
 	local pos = self:GetPos()
@@ -209,9 +216,7 @@ function ENT:CB_Decide(now)
 			self.cb_nextCover = now + 8
 			local spot = CB.FindCover(self, enemy, 150, 500, 16)
 			if spot then
-				self:CB_SetTactic("cover")
-				self:CB_MoveDirect(spot, true, enemy)
-				self.cb_nextDecide = now + math.Rand(3, 6) -- includes travel; Phase 4 adds peeking
+				self:CB_CoverStart(spot, enemy, now) -- hide and peek: sv_cover.lua
 				return true
 			end
 		end
@@ -280,6 +285,7 @@ function ENT:CB_DodgeAnim()
 end
 
 function ENT:CB_CheckAimed(now)
+	if self.cb_cover then return end -- in cover it ducks instead (sv_cover.lua)
 	local e = self.cb_enemy
 	-- Random dodges (VJ magnaguard: enemy in view within 1200, every 5-10 s).
 	local dr = self.CB_Anims.DodgeRandom

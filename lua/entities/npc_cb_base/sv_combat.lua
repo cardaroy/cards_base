@@ -71,6 +71,8 @@ function ENT:CB_CombatThink(now)
 	if ra and self:CB_RangeThink(now, ra) then return end
 	local g = self.CB_Grenade
 	if g and self:CB_GrenadeThink(now, g) then return end
+	local cv = self.cb_cover -- hidden or stepping back: no shots (a grenade can still go over)
+	if cv and (cv.phase == "hide" or cv.phase == "back") then return end
 	if not w then return end
 	if w.Melee then return self:CB_MeleeThink(now, w) end
 	if self.cb_burstLeft > 0 or now < self.cb_nextBurst then return end

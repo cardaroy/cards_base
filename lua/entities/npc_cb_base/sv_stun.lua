@@ -85,6 +85,7 @@ function ENT:CB_StunStart(now, su)
 	self.cb_rangeShot = (self.cb_rangeShot or 0) + 1
 	self.cb_throw = (self.cb_throw or 0) + 1 -- grenade not yet released
 	self.cb_play = nil
+	self:CB_CoverEnd("stunned", now)
 	self:CB_StopAll()
 	self:RemoveAllGestures()
 	self.cb_tickWork = true -- CB_Tick settles the pose and drops this when idle

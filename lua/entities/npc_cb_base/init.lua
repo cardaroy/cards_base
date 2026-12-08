@@ -6,6 +6,7 @@ include("sv_combat.lua")
 include("sv_hurt.lua")
 include("sv_stun.lua")
 include("sv_grenade.lua")
+include("sv_cover.lua")
 
 util.AddNetworkString("cb_ragdoll")
 
@@ -309,7 +310,8 @@ function ENT:CB_Process(now)
 	CB.Perceive(self, now)
 	-- Face a visible enemy (idle turn in CB_Tick, strafe while dodging); else the spike's
 	-- "face" player, if any.
-	local face = self.cb_enemyVis and self.cb_enemy or self.cb_spikeFace
+	-- In cover it keeps facing the enemy while hidden, ready to peek.
+	local face = (self.cb_enemyVis or self.cb_cover) and self.cb_enemy or self.cb_spikeFace
 	if face ~= nil and not IsValid(face) then face = nil end
 	-- Mid-move, keep what the move started with (a chase runs facing its path).
 	if not self.cb_direct and not self.CurrentSchedule then self.cb_faceEnt = face end
@@ -741,6 +743,7 @@ function ENT:CB_TranslateAct(act)
 	end
 	local map = self.cb_actMap
 	if not map then return end
+	if act == ACT_IDLE and self.cb_crouch and map[ACT_CROUCHIDLE] then return map[ACT_CROUCHIDLE] end -- hiding behind low cover
 	if act == ACT_RESET or act == ACT_INVALID or act == ACT_DO_NOT_DISTURB then return end
 	local t = map[act]
 	if t then return t end

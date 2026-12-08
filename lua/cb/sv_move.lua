@@ -120,11 +120,11 @@ end
 
 function CB.Bearing(from, to) return deg(atan2(to.y - from.y, to.x - from.x)) end
 
--- Is `pos` hidden from `threat`'s eyes (chest height)? One LOS trace.
-function CB.HiddenFrom(pos, threat)
+-- Is `pos` hidden from `threat`'s eyes, at height h above it (default 48, chest)? One LOS trace.
+function CB.HiddenFrom(pos, threat, h)
 	local eye = threat:IsPlayer() and threat:EyePos() or threat:WorldSpaceCenter()
 	vA:Set(eye)
-	vB:SetUnpacked(pos.x, pos.y, pos.z + 48)
+	vB:SetUnpacked(pos.x, pos.y, pos.z + (h or 48))
 	trl.start, trl.endpos, trl.filter = vA, vB, threat
 	util.TraceLine(trl)
 	stats(1)
