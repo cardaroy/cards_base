@@ -1,0 +1,371 @@
+-- Ranged combat (Phase 4 batch 1): bursts from the unit's weapon (cb/sh_weapons.lua).
+--
+-- CB_CombatThink (from CB_Process, every 0.25-0.75 s) decides when a burst starts: enemy
+-- visible, within the weapon's MaxDist and the unit's max range x 1.25, burst cooldown over, and
+-- a reaction delay after the enemy first becomes visible. CB_FireTick (from CB_Tick, per tick
+-- while a burst is on) fires the shots at the weapon's rate, only while facing the enemy
+-- within 30 degrees, so a unit running away from or across its target holds fire.
+-- Each shot: one FireBullets (engine trace + tracer effect), one EmitSound, a gesture restart.
+
+local cv_combat = CreateConVar("cb_combat", "1", FCVAR_ARCHIVE, "cb NPCs shoot (0 = move and face only)", 0, 1)
+local cv_dmg    = CreateConVar("cb_damage_scale", "1", FCVAR_ARCHIVE, "multiplier on all cb NPC weapon damage", 0, 10)
+
+local FACE_COS = math.cos(math.rad(30))
+-- One effect per shot (cb_shot, lua/effects): each client draws the weapon's tracer, plays its
+-- sound and, on an armoured cb NPC, the spark. The engine's own impact effect and decal are off
+-- (the blaster tracer draws its impact), so a shot costs one message instead of tracer + sound
+-- + impact.
+local shotFx = EffectData()
+local shotSrc = Vector()
+local shotW
+local NO_FX = { effects = false, damage = true }
+local band = bit.band
+local bullet = { Num = 1, Force = 1, Tracer = 0, HullSize = 0 }
+bullet.Callback = function(att, tr)
+	local w = shotW
+	if not w then return NO_FX end
+	local flags, ent = 0, att
+	local e = tr.Entity
+	local a = IsValid(e) and e.IsCBNPC and e.CB_Hurt and e.CB_Hurt.Armor
+	if a and band(w.DamageType, a.Types) ~= 0 then flags, ent = 1, e end
+	shotFx:SetStart(shotSrc)
+	shotFx:SetOrigin(tr.HitPos)
+	shotFx:SetNormal(tr.HitNormal)
+	shotFx:SetEntity(ent)
+	shotFx:SetFlags(flags)
+	shotFx:SetMaterialIndex(w.index)
+	util.Effect("cb_shot", shotFx, true, true)
+	local s = CB.Stats
+	s.fxShots = (s.fxShots or 0) + 1
+	return NO_FX
+end
+local vSrc, vDir, vSpread, vAim = Vector(), Vector(), Vector(), Vector()
+local tan, rad, sqrt, Rand = math.tan, math.rad, math.sqrt, math.Rand
+
+local function count(k, n)
+	local s = CB.Stats
+	s[k] = (s[k] or 0) + (n or 1)
+end
+
+function ENT:CB_CombatInit()
+	local w = self.CB_Weapon and CB.Weapons[self.CB_Weapon]
+	if self.CB_Weapon and not w then CB.Log("%s: unknown weapon '%s'", self:GetClass(), tostring(self.CB_Weapon)) end
+	self.cb_weapon = w
+	self:SetCBWeapon(w and w.id or "")
+	self.cb_burstLeft = 0
+	self.cb_nextBurst = 0
+end
+
+-- Enemy changed: a new target gets a fresh reaction delay (CB_SetEnemy calls this).
+function ENT:CB_CombatEnemyChanged(new)
+	self.cb_burstLeft = 0
+	if new then self.cb_nextBurst = math.max(self.cb_nextBurst or 0, CurTime() + Rand(0.4, 0.8)) end
+end
+
+function ENT:CB_CombatThink(now)
+	local w = self.cb_weapon
+	if not cv_combat:GetBool() then return end
+	local ra = self.CB_RangeAttack
+	if ra and self:CB_RangeThink(now, ra) then return end
+	if not w then return end
+	if w.Melee then return self:CB_MeleeThink(now, w) end
+	if self.cb_burstLeft > 0 or now < self.cb_nextBurst then return end
+	local e = self.cb_enemy
+	if not self.cb_enemyVis or not IsValid(e) or self.cb_leap or self.cb_play then return end
+	local p, ep = self:GetPos(), e:GetPos()
+	local maxd = math.min(w.MaxDist, self.CB_Range[3] * 1.25)
+	if p:DistToSqr(ep) > maxd * maxd then return end
+	self.cb_burstLeft = math.random(w.Burst[1], w.Burst[2])
+	self.cb_nextShot = now
+	self.cb_gestLayer = nil
+	self.cb_tickWork = true
+end
+
+-- Rough muzzle point from the NPC's own frame (no server bone setup per shot): chest height,
+-- a little forward and to the right. The tracer starts here; close enough at combat range.
+local function muzzle(self)
+	local p = self:GetPos()
+	local a = rad(self:GetAngles().y)
+	local c, s = math.cos(a), math.sin(a)
+	local h = self:OBBMaxs().z * 0.72
+	vSrc:SetUnpacked(p.x + c * 18 + s * 7, p.y + s * 18 - c * 7, p.z + h)
+	return vSrc
+end
+
+local function aimPoint(e)
+	if e:IsPlayer() then
+		local p = e:GetPos()
+		local h = e:Crouching() and 28 or 44 -- chest
+		vAim:SetUnpacked(p.x, p.y, p.z + h)
+		return vAim
+	end
+	return e:WorldSpaceCenter()
+end
+
+function ENT:CB_FireGesture()
+	local layer = self.cb_gestLayer
+	if layer and self:IsValidLayer(layer) then
+		self:SetLayerCycle(layer, 0)
+		return
+	end
+	local act = ACT_GESTURE_RANGE_ATTACK1
+	if self.cb_actMap then act = self.cb_actMap[act] or act end
+	layer = CB.PlayGesture(self, CB.ANIM_GES_ACT, act, 1)
+	self.cb_gestLayer = layer
+	if layer and self.cb_remap then self:SetCBGest(self:GetLayerSequence(layer)) end
+end
+
+-- Per tick while a burst is on. Returns true while there's still firing to do.
+function ENT:CB_FireTick(now)
+	if self.cb_burstLeft <= 0 then return false end
+	if now < self.cb_nextShot then return true end
+	local w, e = self.cb_weapon, self.cb_enemy
+	if not w or not IsValid(e) or not self.cb_enemyVis or self.cb_leap or not cv_combat:GetBool() then
+		self.cb_burstLeft = 0
+		return false
+	end
+	local src = muzzle(self)
+	local tgt = aimPoint(e)
+	local dx, dy, dz = tgt.x - src.x, tgt.y - src.y, tgt.z - src.z
+	local dist = sqrt(dx * dx + dy * dy + dz * dz)
+	local hd = sqrt(dx * dx + dy * dy)
+	-- Facing: hold the shot (not the burst) until turned toward the target.
+	local fwd = self:GetForward()
+	if hd > 1 and (fwd.x * dx + fwd.y * dy) / hd < FACE_COS then
+		self.cb_nextShot = now + 0.05
+		return true
+	end
+	local t0 = SysTime()
+	vDir:SetUnpacked(dx / dist, dy / dist, dz / dist)
+	local moving = self.cb_direct ~= nil or self:IsMoving()
+	local spread = tan(rad(w.Spread * (moving and w.MoveSpread or 1)))
+	vSpread:SetUnpacked(spread, spread, 0)
+	local f = math.Clamp((dist - w.RangeMin) / math.max(w.Range - w.RangeMin, 1), 0, 1)
+	bullet.Attacker = self
+	bullet.Src = src
+	bullet.Dir = vDir
+	bullet.Spread = vSpread
+	bullet.Damage = (w.Damage + (w.DamageMin - w.Damage) * f) * cv_dmg:GetFloat()
+	bullet.Distance = w.MaxDist
+	bullet.IgnoreEntity = self
+	bullet.AmmoType = ""
+	shotW = w
+	shotSrc:Set(src)
+	self:FireBullets(bullet) -- Callback sends the cb_shot effect (tracer + sound)
+	shotW = nil
+	self:CB_FireGesture()
+	count("shots")
+	count("fireMs", (SysTime() - t0) * 1000)
+
+	self.cb_burstLeft = self.cb_burstLeft - 1
+	if self.cb_burstLeft > 0 then
+		self.cb_nextShot = now + w.Delay
+		return true
+	end
+	self.cb_nextBurst = now + Rand(w.BurstDelay[1], w.BurstDelay[2])
+	return false
+end
+
+---------------------------------------------------------------------------
+-- Melee (Phase 4 batch 2): weapons with Melee = true (cb/sh_weapons.lua).
+---------------------------------------------------------------------------
+local MELEE_FACE_COS = math.cos(math.rad(45))
+local found = {}
+
+function ENT:CB_MeleeThink(now, w)
+	if now < self.cb_nextBurst or self.cb_play or self.cb_leap then return end
+	local e = self.cb_enemy
+	if not self.cb_enemyVis or not IsValid(e) then return end
+	local p, ep = self:GetPos(), e:GetPos()
+	local dx, dy, dz = ep.x - p.x, ep.y - p.y, ep.z - p.z
+	local hd = sqrt(dx * dx + dy * dy)
+	if math.abs(dz) > 72 then return end
+	-- Close: swing (gesture, keeps moving). A bit further: lunge (sequence with root motion),
+	-- if the weapon has one (VJ magnaguard: gestures within 70, lunge at 180-200).
+	local lg = w.Lunge
+	local lunge = false
+	if hd > w.Reach then
+		if not lg or hd < lg.Min or hd > lg.Max then return end
+		if math.random() > lg.Chance then self.cb_nextBurst = now + 0.5 return end
+		lunge = true
+	end
+	local fwd = self:GetForward()
+	if hd > 1 and (fwd.x * dx + fwd.y * dy) / hd < MELEE_FACE_COS then
+		self.cb_faceEnt = e -- turn toward it (CB_Tick), swing next think
+		self.cb_tickWork = true
+		return
+	end
+	self.cb_swing = (self.cb_swing or 0) + 1
+	self.cb_meleeKick = false
+	self.cb_meleeLunge = lunge
+	self.cb_meleeHitSet = {}
+	-- Pick from the list without repeating the last one (random picks repeated the same swing
+	-- several times running).
+	local list = lunge and lg.Anims or w.MeleeAnims
+	local key = lunge and "cb_lastLunge" or "cb_lastSwing"
+	local i = math.random(#list)
+	if #list > 1 and i == self[key] then i = i % #list + 1 end
+	self[key] = i
+	local spec = list[i]
+	local dur
+	local rate = w.MeleeRate or 1
+	if lunge then
+		dur = self:PlayAnim(spec, true, false, true, 0, { AutoMove = true, PlayBackRate = rate })
+	else
+		dur = self:PlayAnim(spec, true, false, true, 0, { PlayBackRate = rate })
+	end
+	CB.Debug(2, "%s melee %s (%.2f s)", tostring(self), tostring(spec), dur)
+	if dur <= 0 then self.cb_nextBurst = now + 1 return end
+	self.cb_nextBurst = now + dur + Rand(w.MeleeCooldown[1], w.MeleeCooldown[2])
+	count("swings")
+	-- No "melee" event in this animation: hit at MeleeHitFrac instead.
+	local swing = self.cb_swing
+	timer.Simple(dur * w.MeleeHitFrac, function()
+		if IsValid(self) and self.cb_swing == swing and not self.cb_swingEvent then self:CB_MeleeHit() end
+	end)
+	self.cb_swingEvent = false
+end
+
+-- Model events (AcceptInput, caller == self): "melee" hits, IsKickMelee / IsStaffMelee pick
+-- which damage table the next hit uses.
+function ENT:CB_MeleeInput(name)
+	local ra = self.CB_RangeAttack
+	if ra and ra.Event == name then
+		self.cb_rangeEvent = true
+		self:CB_FireProjectile()
+		return
+	end
+	local w = self.cb_weapon
+	if not w or not w.Melee then return end
+	if name == "melee" then
+		self.cb_swingEvent = true
+		self:CB_MeleeHit()
+	elseif name == "IsKickMelee" then
+		self.cb_meleeKick = true
+	elseif name == "IsStaffMelee" then
+		self.cb_meleeKick = false
+	end
+end
+
+function ENT:CB_MeleeHit()
+	local w = self.cb_weapon
+	if not w or self.cb_dead then return end
+	local k = (self.cb_meleeKick and w.Kick) or (self.cb_meleeLunge and w.Lunge) or w
+	local p = self:GetPos()
+	local fwd = self:GetForward()
+	local fx, fy = fwd.x, fwd.y
+	local coneCos = math.cos(math.rad(w.HitCone))
+	local reach = w.HitReach
+	local myFac = self.cb_faction
+	local I = CB.Index
+	local n = CB.IndexQuery(p.x, p.y, p.z, reach + 64, found)
+	local hitSet = self.cb_meleeHitSet or {}
+	self.cb_meleeHitSet = hitSet
+	local hits = 0
+	local scale = cv_dmg:GetFloat()
+	for i = 1, n do
+		local idx = found[i]
+		local ent = I.ent[idx]
+		if ent ~= self and not hitSet[ent] and ent:IsValid() and CB.Hostile(myFac, I.fac[idx]) then
+			local dx, dy, dz = I.x[idx] - p.x, I.y[idx] - p.y, I.z[idx] - p.z
+			local hd = sqrt(dx * dx + dy * dy)
+			local r = reach + ent:OBBMaxs().x
+			if hd <= r and math.abs(dz) < 90 and (hd < 1 or (fx * dx + fy * dy) / hd >= coneCos) then
+				hitSet[ent] = true
+				hits = hits + 1
+				local d = DamageInfo()
+				d:SetDamage((k.Damage or w.Damage) * scale)
+				d:SetDamageType(k.DamageType or w.DamageType or DMG_SLASH)
+				d:SetAttacker(self)
+				d:SetInflictor(self)
+				d:SetDamagePosition(ent:WorldSpaceCenter())
+				d:SetDamageForce(fwd * (k.Damage or w.Damage) * 300)
+				ent:TakeDamageInfo(d)
+				-- Knockback as VJ: NPCs always, players only when the attack says so (lunges).
+				local kb = k.Knockback or w.Knockback or 0
+				if kb > 0 and ent:IsValid() then
+					local kbv = Vector(fx * kb, fy * kb, k.KnockUp or w.KnockUp or 0)
+					if ent:IsPlayer() then
+						if k.KnockPlayers then ent:SetVelocity(kbv) end
+					elseif ent:IsNextBot() then
+						if ent.loco then ent.loco:SetVelocity(kbv) end
+					elseif ent:IsNPC() then
+						ent:SetGroundEntity(NULL)
+						ent:SetVelocity(kbv)
+					end
+				end
+				-- Staff hits spark (VJ magnaguard: StunstickImpact at the target's nearest point).
+				local hs = k.HitSpark or (k == w.Lunge and w.HitSpark) or (k == w and w.HitSpark)
+				if hs and ent:IsValid() then
+					local c = self:WorldSpaceCenter()
+					local hp = ent:NearestPoint(c)
+					local ed = EffectData()
+					ed:SetOrigin(hp)
+					ed:SetNormal((hp - c):GetNormalized())
+					ed:SetMagnitude(3)
+					ed:SetScale(1)
+					util.Effect(hs, ed)
+				end
+			end
+		end
+	end
+	local snd = hits > 0 and (k.HitSounds or w.HitSounds) or (k.MissSounds or w.MissSounds)
+	if snd then self:EmitSound(snd[math.random(#snd)], k.SoundLevel or w.SoundLevel or 80, math.random(95, 105)) end
+	count(hits > 0 and "meleeHits" or "meleeMisses")
+end
+
+---------------------------------------------------------------------------
+-- Range attack with projectiles (Phase 4): unit field RangeAttack = {
+--   Anim, Projectile = id, Attach = attachment name, Event = input name that fires one
+--   (the model's own event; without one, one projectile at FireFrac of the animation),
+--   Min, Max (distance), Cone (degrees either side of facing), Cooldown = { min, max },
+--   Sound }  -- VJ magnaguard: FireRockets, 1000-3000, every 20-25 s
+---------------------------------------------------------------------------
+function ENT:CB_RangeThink(now, ra)
+	if now < (self.cb_nextRange or 0) or self.cb_play or self.cb_leap or not self:IsOnGround() then return false end
+	local e = self.cb_enemy
+	if not self.cb_enemyVis or not IsValid(e) then return false end
+	local p, ep = self:GetPos(), e:GetPos()
+	local dx, dy = ep.x - p.x, ep.y - p.y
+	local hd = sqrt(dx * dx + dy * dy)
+	if hd < ra.Min or hd > ra.Max then return false end
+	local fwd = self:GetForward()
+	if (fwd.x * dx + fwd.y * dy) / hd < math.cos(math.rad(ra.Cone or 50)) then return false end
+	self.cb_nextRange = now + Rand(ra.Cooldown[1], ra.Cooldown[2])
+	self.cb_rangeShot = (self.cb_rangeShot or 0) + 1
+	self.cb_rangeEvent = false
+	local dur = self:PlayAnim(ra.Anim, true, false, true)
+	if dur <= 0 then
+		self:CB_FireProjectile()
+		return true
+	end
+	local shot = self.cb_rangeShot
+	timer.Simple(dur * (ra.FireFrac or 0.5), function()
+		if IsValid(self) and not self.cb_dead and self.cb_rangeShot == shot and not self.cb_rangeEvent then
+			self:CB_FireProjectile()
+		end
+	end)
+	count("rangeAttacks")
+	return true
+end
+
+function ENT:CB_FireProjectile()
+	local ra = self.CB_RangeAttack
+	local def = ra and CB.Projectiles[ra.Projectile]
+	if not def then return end
+	local pos, ang = self:WorldSpaceCenter(), self:GetAngles()
+	local att = ra.Attach and self:LookupAttachment(ra.Attach)
+	if att and att > 0 then
+		local a = self:GetAttachment(att)
+		if a then pos, ang = a.Pos, a.Ang end
+	end
+	local pr = ents.Create("cb_projectile")
+	if not IsValid(pr) then return end
+	pr:SetPos(pos)
+	pr:SetAngles(ang)
+	pr:SetOwner(self)
+	pr:SetProjIndex(def.index)
+	pr.cb_target = self.cb_enemy
+	pr:Spawn()
+	if ra.Sound then self:EmitSound(ra.Sound) end
+end
