@@ -56,9 +56,9 @@ function ENT:CB_SetCrouch(on)
 	end
 end
 
-function ENT:CB_CoverStart(spot, enemy, now)
+function ENT:CB_CoverStart(spot, enemy, now, h)
 	self.cb_cover = {
-		spot = spot, enemy = enemy, phase = "go",
+		spot = spot, enemy = enemy, phase = "go", h = h or 48, -- h: height it must be hidden at
 		leaveT = now + Rand(10, 16), peeks = 0, maxPeeks = math.random(2, 4),
 	}
 	self:CB_SetTactic("cover")
@@ -77,7 +77,7 @@ function ENT:CB_CoverEnd(reason, now)
 end
 
 function ENT:CB_CoverHide(c, now)
-	if not CB.HiddenFrom(c.spot, c.enemy) then
+	if not CB.HiddenFrom(c.spot, c.enemy, c.h) then
 		self:CB_CoverEnd(c.phase == "go" and "not hidden on arrival" or "flanked", now)
 		return nil
 	end

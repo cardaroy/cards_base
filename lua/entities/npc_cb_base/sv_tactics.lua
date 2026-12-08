@@ -214,9 +214,12 @@ function ENT:CB_Decide(now)
 		local hp = self:Health() / math.max(self:GetMaxHealth(), 1)
 		if now > (self.cb_nextCover or 0) and (hp < 0.5 or roll < self.CB_CoverChance) then
 			self.cb_nextCover = now + 8
-			local spot = CB.FindCover(self, enemy, 150, 500, 16)
+			-- Units that can crouch also use low cover (crates): hidden at crouched chest height.
+			local map = self.cb_actMap
+			local h = (map and map[ACT_CROUCHIDLE]) and 32 or 48
+			local spot = CB.FindCover(self, enemy, 40, 500, 24, h)
 			if spot then
-				self:CB_CoverStart(spot, enemy, now) -- hide and peek: sv_cover.lua
+				self:CB_CoverStart(spot, enemy, now, h) -- hide and peek: sv_cover.lua
 				return true
 			end
 			CB.Stats.coverNoSpot = (CB.Stats.coverNoSpot or 0) + 1

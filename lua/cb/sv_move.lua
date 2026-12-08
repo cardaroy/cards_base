@@ -131,27 +131,31 @@ function CB.HiddenFrom(pos, threat, h)
 	return trlOut.Hit
 end
 
--- Cover: a reachable spot minDist..maxDist away whose chest height is hidden from `threat`.
--- Prefers spots that don't move toward the threat. Returns Vector or nil.
-local COVER_OFFSETS = { 180, 135, -135, 90, -90, 45, -45 }
-function CB.FindCover(npc, threat, minDist, maxDist, maxTraces)
+-- Cover: a reachable spot up against an obstacle, minDist..maxDist away, hidden from `threat`
+-- at height h (default 48, standing chest; crouching units pass a lower one for crates).
+-- Each direction runs to the first thing in the way (a crate, container, wall), stopping just
+-- short of it; only directions that met something are checked for sight, since open ground
+-- hides nothing. Toward the threat and to the sides first: that's where an obstacle sits
+-- between the spot and the threat. Returns Vector or nil.
+local COVER_OFFSETS = { 180, 150, -150, 120, -120, 90, -90, 60, -60 } -- from "away from threat"
+function CB.FindCover(npc, threat, minDist, maxDist, maxTraces, h)
 	local pos = npc:GetPos()
 	local away = CB.Bearing(threat:GetPos(), pos)
 	local px, py, pz = pos.x, pos.y, pos.z
 	local used = 0
-	local start = math.random(0, 1) -- vary left/right preference
+	local flip = math.random(0, 1) == 1 -- vary left/right preference
 	for i = 1, #COVER_OFFSETS do
-		if used + 4 > maxTraces then break end
+		if used + 2 > maxTraces then break end
 		local off = COVER_OFFSETS[i]
-		if start == 1 then off = -off end
+		if flip then off = -off end
 		local a = rad(away + off)
-		local ex, ey, ez, u = probe(npc, px, py, pz, cos(a), sin(a), math.Rand(minDist, maxDist), minDist, 0.25, maxTraces - used)
+		local ex, ey, ez, u = probe(npc, px, py, pz, cos(a), sin(a), maxDist, minDist, 0.25, maxTraces - used)
 		used = used + u
 		stats(u)
-		if ex then
+		if ex and trOut.Hit then -- trOut: probe's hull trace (its floor checks use their own)
 			used = used + 1 -- HiddenFrom counts itself in CB.Stats
 			local spot = Vector(ex, ey, ez)
-			if CB.HiddenFrom(spot, threat) then return spot end
+			if CB.HiddenFrom(spot, threat, h) then return spot end
 		end
 	end
 end

@@ -56,6 +56,7 @@ local function hit(b, ent, pos)
 		return
 	end
 	count("boltHits")
+	if not (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot()) then count("boltProps") end
 	if IsValid(att) then
 		vSrc:Set(b.dir)
 		vSrc:Mul(-12)
@@ -107,8 +108,15 @@ function CB.BoltsThink(now)
 			local e = out.Entity
 			if IsValid(e) then
 				local t = SysTime()
+				local cls = e:GetClass()
 				hit(b, e, out.HitPos)
-				hitT = hitT + SysTime() - t
+				t = SysTime() - t
+				hitT = hitT + t
+				local s = CB.Stats
+				if t * 1000 > (s.boltHitOneMax or 0) then
+					s.boltHitOneMax = t * 1000
+					s.boltHitOne = cls .. ((not IsValid(e) or (e.Health and e:Health() <= 0 and e:GetMaxHealth() > 0)) and " (killed or broken)" or "")
+				end
 			end
 			done = true
 		end
