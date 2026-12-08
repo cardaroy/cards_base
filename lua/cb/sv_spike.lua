@@ -258,6 +258,8 @@ cmd("cb_spike_stats", function(ply)
 			GetConVar("cb_bolt_max"):GetInt(), s.boltMsMax or 0, s.boltHitMsMax or 0)
 		if s.boltHitOne then out(ply, "[cb] slowest bolt hit %.3f ms: %s", s.boltHitOneMax, s.boltHitOne) end
 	end
+	out(ply, "[cb] hearing: %d sound events, %d targets picked up by ear, %d noises investigated (ArcCW hooked: %s)",
+		s.sounds or 0, s.heardTargets or 0, s.heardNoises or 0, tostring(ArcCW and ArcCW.cb_wrapped or false))
 	if (s.suppressBursts or 0) > 0 then
 		out(ply, "[cb] suppression: %d bursts into where an enemy vanished (cb_rushers_per_target %d)", s.suppressBursts, GetConVar("cb_rushers_per_target"):GetInt())
 	end
@@ -317,6 +319,7 @@ cmd("cb_spike_stats", function(ply)
 	s.boltAlly, s.boltHitMsMax, s.friendlyBlocked, s.coverNoSpot = 0, 0, 0, 0
 	s.boltProps, s.boltHitOneMax, s.boltHitOne = 0, 0, nil
 	s.cover_prop, s.cover_ray, s.suppressBursts = 0, 0, 0
+	s.sounds, s.heardTargets, s.heardNoises = 0, 0, 0
 	s.shotMsMax, s.shotMax = 0, nil
 	s.fxShots, s.fxSparks, s.fxEvents, s.fxSince = 0, 0, 0, CurTime()
 	s.budgetHits = 0

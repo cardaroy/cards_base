@@ -275,6 +275,7 @@ function ENT:CB_FireTick(now)
 		shotW = nil
 	end
 	self:CB_FireGesture()
+	CB.Gunfire(self, w.HearRadius or 3000) -- heard by everyone near (sv_perception)
 	count("shots")
 	local ms = (SysTime() - t0) * 1000
 	count("fireMs", ms)

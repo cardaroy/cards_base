@@ -3,8 +3,13 @@
 -- LOS: at most cb_los_budget traces per tick across all cb NPCs. Each NPC caches its result
 -- per target for cb_los_ttl seconds; past the budget the cached (or unknown) answer is used,
 -- so LOS degrades to staler answers under load instead of costing more.
--- Hearing: gunfire (EntityFireBullets, throttled per shooter) and explosions (blast damage)
--- go into a small ring buffer; NPCs read the recent events near them when they think.
+-- Hearing: sound events go into a small ring buffer; NPCs read the recent ones near them when
+-- they think (no line of sight needed). Sources: gunfire (EntityFireBullets, ArcCW physical
+-- bullets, cb NPC shots), explosions (blast damage), and combatants getting hurt.
+--   A hostile source heard but not seen becomes the target, last known where the sound was:
+--   the watch / rush flow in sv_tactics turns toward it and sends a couple to look.
+--   Anything else (allies fighting, someone hurt) is a noise: an idle unit turns toward it and
+--   moves up to it (CB_NoiseThink).
 -- Target choice: hostile combatants from CB.Index within sight range, scored by distance with
 -- bonuses for whoever hurt us or was heard; the current target is kept unless a new one
 -- scores clearly better (cb_target_switch).
@@ -73,24 +78,62 @@ local lastShot = setmetatable({}, { __mode = "k" }) -- shooter -> time, weak key
 
 local function pushEvent(x, y, z, ent, radius, now)
 	evHead = evHead % RING + 1
-	evX[evHead], evY[evHead], evZ[evHead], evEnt[evHead], evT[evHead], evR[evHead] = x, y, z, ent, now, radius
+	evX[evHead], evY[evHead], evZ[evHead], evEnt[evHead], evT[evHead], evR[evHead] = x, y, z, ent or false, now, radius
+	st.sounds = (st.sounds or 0) + 1
 end
 CB.PushSoundEvent = function(pos, ent, radius) pushEvent(pos.x, pos.y, pos.z, ent, radius, CurTime()) end
 
-hook.Add("EntityFireBullets", "cb_hearing", function(ent)
+-- Gunfire from ent (the shooter), at most one event per shooter per 0.3 s.
+function CB.Gunfire(ent, radius)
 	if #CB.List == 0 or not IsValid(ent) then return end
 	local now = CurTime()
 	local t = lastShot[ent]
-	if t and now - t < 0.3 then return end -- one event per shooter per 0.3 s
+	if t and now - t < 0.3 then return end
 	lastShot[ent] = now
 	local p = ent:GetPos()
-	pushEvent(p.x, p.y, p.z, ent, 2500, now)
+	pushEvent(p.x, p.y, p.z, ent, radius or 3000, now)
+end
+
+hook.Add("EntityFireBullets", "cb_hearing", function(ent)
+	if ent.IsCBNPC then return end -- cb shots push their own (sv_combat)
+	CB.Gunfire(ent, 3000)
 end)
 
-hook.Add("EntityTakeDamage", "cb_hearing", function(_, dmg)
-	if #CB.List == 0 or not dmg:IsDamageType(DMG_BLAST) then return end
-	local p = dmg:GetDamagePosition()
-	pushEvent(p.x, p.y, p.z, dmg:GetAttacker(), 3500, CurTime())
+-- ArcCW physical bullets (the server's blasters) never reach EntityFireBullets when fired:
+-- wrap ArcCW:ShootPhysBullet. Silenced weapons are heard closer.
+local function wrapArcCW()
+	if not ArcCW or not ArcCW.ShootPhysBullet or ArcCW.cb_wrapped then return end
+	local orig = ArcCW.ShootPhysBullet
+	ArcCW.cb_wrapped = true
+	ArcCW.ShootPhysBullet = function(self, wep, ...)
+		if IsValid(wep) then
+			local owner = wep:GetOwner()
+			if IsValid(owner) then
+				local quiet = wep.GetBuff_Override and wep:GetBuff_Override("Silencer")
+				CB.Gunfire(owner, quiet and 1000 or 3000)
+			end
+		end
+		return orig(self, wep, ...)
+	end
+end
+wrapArcCW()
+hook.Add("InitPostEntity", "cb_hearing_arccw", wrapArcCW)
+
+local lastHurt = setmetatable({}, { __mode = "k" })
+hook.Add("EntityTakeDamage", "cb_hearing", function(victim, dmg)
+	if #CB.List == 0 then return end
+	local now = CurTime()
+	if dmg:IsDamageType(DMG_BLAST) then
+		local p = dmg:GetDamagePosition()
+		pushEvent(p.x, p.y, p.z, dmg:GetAttacker(), 3500, now)
+		return
+	end
+	-- A combatant getting hurt (cries, impacts): a noise where it is, at most every 0.5 s.
+	if not (victim:IsPlayer() or victim.IsCBNPC) then return end
+	if now - (lastHurt[victim] or 0) < 0.5 then return end
+	lastHurt[victim] = now
+	local p = victim:GetPos()
+	pushEvent(p.x, p.y, p.z, false, 1200, now)
 end)
 
 ---------------------------------------------------------------------------
@@ -125,19 +168,28 @@ function CB.Perceive(npc, now)
 	local px, py, pz = p.x, p.y, p.z
 	local I = CB.Index
 
-	-- Hearing: hostile sources of recent events within their radius (and our hearing range).
+	-- Hearing: recent events within their radius (times our hearing range). The nearest hostile
+	-- source heard, and the nearest other noise, are kept for after target choice.
 	local heard = npc.cb_heard
 	if not heard then heard = {} npc.cb_heard = heard end
 	local hearMul = npc.CB_HearRange or 1
+	local hSrc, hD, hx, hy, hz
+	local nD, nx, ny, nz
 	for k = 1, RING do
 		local t = evT[k]
 		if t and now - t < 1.0 and t > (npc.cb_lastHear or 0) then
 			local src = evEnt[k]
-			if IsValid(src) and src ~= npc then
+			if src ~= npc then
 				local r = evR[k] * hearMul
 				local dx, dy, dz = evX[k] - px, evY[k] - py, evZ[k] - pz
-				if dx * dx + dy * dy + dz * dz < r * r and Hostile(myFac, CB.FactionOf(src)) then
-					heard[src] = now
+				local d2 = dx * dx + dy * dy + dz * dz
+				if d2 < r * r then
+					if src and IsValid(src) and Hostile(myFac, CB.FactionOf(src)) and CB.IsValidTarget(myFac, src) then
+						heard[src] = now
+						if not hD or d2 < hD then hSrc, hD, hx, hy, hz = src, d2, evX[k], evY[k], evZ[k] end
+					elseif not nD or d2 < nD then
+						nD, nx, ny, nz = d2, evX[k], evY[k], evZ[k]
+					end
 				end
 			end
 		end
@@ -209,10 +261,33 @@ function CB.Perceive(npc, now)
 		npc.cb_enemySeen = now
 		local ep = pick:GetPos()
 		npc.cb_enemyLX, npc.cb_enemyLY, npc.cb_enemyLZ = ep.x, ep.y, ep.z
-	elseif IsValid(cur) and now - (npc.cb_enemySeen or 0) < cv_memory:GetFloat() then
-		npc.cb_enemyVis = false -- remembered: last known position stays
-	elseif cur ~= nil then
-		npc:CB_SetEnemy(nil, now)
+	else
+		-- Heard a hostile it can't see: with no target, that's the target now (CB_SetEnemy starts
+		-- the watch toward it); hearing the current target again tells it where the target is,
+		-- and keeps it remembered, without restarting the watch.
+		if hSrc and (cur == nil or cur == hSrc) then
+			if cur == nil then
+				npc:CB_SetEnemy(hSrc, now)
+				cur = hSrc
+				st.heardTargets = (st.heardTargets or 0) + 1
+			end
+			npc.cb_heardAt = now
+			npc.cb_enemyLX, npc.cb_enemyLY, npc.cb_enemyLZ = hx, hy, hz
+		end
+		if IsValid(cur) and now - math.max(npc.cb_enemySeen or 0, npc.cb_heardAt or 0) < cv_memory:GetFloat() then
+			npc.cb_enemyVis = false -- remembered: last known position stays
+		elseif cur ~= nil then
+			npc:CB_SetEnemy(nil, now)
+			cur = nil
+		end
+	end
+	-- Nothing to fight but a noise (allies' gunfire, someone hurt): go and look (CB_NoiseThink).
+	if not pick and cur == nil and nD then
+		local ns = npc.cb_noise
+		if not ns then ns = {} npc.cb_noise = ns end
+		local fresh = not ns.t or now - ns.t > 6 or (ns.x - nx) ^ 2 + (ns.y - ny) ^ 2 > 500 * 500
+		if fresh then ns.t0 = now st.heardNoises = (st.heardNoises or 0) + 1 end
+		ns.x, ns.y, ns.z, ns.t = nx, ny, nz, now
 	end
 
 	if (npc.cb_pruneAt or 0) < now then

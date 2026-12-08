@@ -96,6 +96,32 @@ local function watchPoint(self)
 	return wp
 end
 
+-- Heard a noise with nothing to fight (cb_noise from sv_perception): turn toward it for a moment
+-- ("alert"), then move up to it ("investigate") and look around there. Forgotten after 10 s.
+function ENT:CB_NoiseThink(now)
+	local ns = self.cb_noise
+	if not ns or now - ns.t > 10 then return false end
+	if now < (self.cb_nextDecide or 0) then return true end
+	local wp = watchPoint(self)
+	wp.pos:SetUnpacked(ns.x, ns.y, ns.z + 40)
+	local pos = self:GetPos()
+	local dx, dy = ns.x - pos.x, ns.y - pos.y
+	local d = math.sqrt(dx * dx + dy * dy)
+	if now - ns.t0 < 1 or d <= 300 then
+		self:CB_SetTactic("alert")
+		if not self.cb_direct and not self.CurrentSchedule then self.cb_faceEnt = wp end
+		self.cb_nextDecide = now + 0.5
+		return true
+	end
+	if self.CurrentSchedule then return true end
+	self:CB_SetTactic("investigate")
+	local np = Vector(ns.x, ns.y, ns.z)
+	local spot = CB.PickAlong(self, CB.Bearing(pos, np), TOWARD, math.min(d - 200, self.CB_MoveStep), 80, 12)
+	if spot then self:CB_MoveDirect(spot, true, nil) else self:CB_LeapOrRoute(np, true, nil, now) end
+	self.cb_nextDecide = now + 1
+	return true
+end
+
 -- Rush slots: at most cb_rushers_per_target units move in on one unseen target at a time.
 -- A slot is held for 3 s and renewed while investigating, so it frees itself when the unit
 -- sees the target again, gives up or dies.
@@ -168,6 +194,7 @@ function ENT:CB_Decide(now)
 	local enemy = self.cb_enemy
 	if not IsValid(enemy) then
 		self:CB_CoverEnd("no enemy", now)
+		if self:CB_NoiseThink(now) then return true end
 		self.cb_tactic = nil
 		return false -- caller falls back to idle / spike autododge
 	end
