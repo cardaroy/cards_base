@@ -109,12 +109,20 @@ function ENT:CB_Remap()
 	local cs = CB.ClientSeq(self, map, self:GetCBSeq())
 	if self:GetSequence() ~= cs then self:SetSequence(cs) end
 
-	local g = self:GetCBGest()
-	if g >= 0 then
-		local cg = CB.ClientSeq(self, map, g)
-		if cg ~= g then
-			for l = 0, MAX_LAYERS - 1 do
-				if self:GetLayerSequence(l) == g then self:SetLayerSequence(l, cg) end
+	-- Gesture layers arrive with server numbers too. Translate every layer on its own: several
+	-- can be up at once (fire gesture + flinch), and CBGest only names the latest, so a layer it
+	-- doesn't name used to keep the server number and play a wrong sequence (T-pose while firing).
+	-- lsrv/lcli: last server number seen on the layer and what we wrote for it; a layer still
+	-- holding our own number is already done.
+	local lsrv, lcli = self.cb_lsrv, self.cb_lcli
+	if not lsrv then lsrv, lcli = {}, {} self.cb_lsrv, self.cb_lcli = lsrv, lcli end
+	for l = 0, MAX_LAYERS - 1 do
+		if self:IsValidLayer(l) then
+			local s = self:GetLayerSequence(l)
+			if s >= 0 and not (s == lcli[l] and s ~= lsrv[l]) then
+				local c = CB.ClientSeq(self, map, s)
+				lsrv[l], lcli[l] = s, c
+				if c ~= s then self:SetLayerSequence(l, c) end
 			end
 		end
 	end

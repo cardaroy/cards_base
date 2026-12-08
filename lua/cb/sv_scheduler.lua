@@ -149,6 +149,7 @@ hook.Add("Think", "cb_scheduler", function()
 	local cNear, cMid, cSleep = 0, 0, 0
 	for i = 1, n do
 		local npc = list[i]
+		if not npc then break end -- one was unregistered mid-loop (died in CB_Tick): list shrank
 		local t = npc.cb_tier
 		if t == CB.TIER_NEAR then cNear = cNear + 1
 		elseif t == CB.TIER_MID then cMid = cMid + 1
@@ -177,6 +178,7 @@ hook.Add("Think", "cb_scheduler", function()
 		if done >= slice or stats.traces >= traceBudget or stats.routes >= routeBudget then break end
 		if done > 0 and SysTime() >= deadline then stats.budgetHits = (stats.budgetHits or 0) + 1 break end
 		local npc = list[cursor]
+		if not npc then cursor = 1 break end -- list shrank mid-loop (an NPC was unregistered)
 		cursor = cursor % n + 1
 		local t = npc.cb_tier
 		if t ~= CB.TIER_SLEEP and now >= (npc.cb_nextProc or 0) then
