@@ -79,7 +79,9 @@ function ENT:CB_CombatThink(now)
 	if w.Melee then return self:CB_MeleeThink(now, w) end
 	if self.cb_burstLeft > 0 or now < self.cb_nextBurst then return end
 	local e = self.cb_enemy
-	if not self.cb_enemyVis or not IsValid(e) or self.cb_leap or self.cb_play then return end
+	if not IsValid(e) or self.cb_leap or self.cb_play then return end
+	if not self.cb_enemyVis then return self:CB_SuppressThink(now, w) end
+	self.cb_suppress = nil
 	local p, ep = self:GetPos(), e:GetPos()
 	local maxd = math.min(w.MaxDist, self.CB_Range[3] * 1.25)
 	if p:DistToSqr(ep) > maxd * maxd then return end
@@ -88,6 +90,25 @@ function ENT:CB_CombatThink(now)
 	self.cb_nextShot = now
 	self.cb_gestLayer = nil
 	self.cb_tickWork = true
+end
+
+-- Suppression: while watching where the enemy vanished (sv_tactics), one burst per loss of
+-- sight into that spot, from 60% of units (weapon Suppress = false opts out). No line-of-fire
+-- check: hitting the cover is the point.
+function ENT:CB_SuppressThink(now, w)
+	if w.Suppress == false or now >= (self.cb_watchUntil or 0) or self.cb_suppressDone == self.cb_watchSeen then return end
+	local wp = self.cb_watchPt
+	if not wp then return end
+	self.cb_suppressDone = self.cb_watchSeen
+	if math.random() > 0.6 then return end
+	local maxd = math.min(w.MaxDist, self.CB_Range[3] * 1.25)
+	if self:GetPos():DistToSqr(wp.pos) > maxd * maxd then return end
+	self.cb_suppress = true
+	self.cb_burstLeft = math.random(w.Burst[1], w.Burst[2])
+	self.cb_nextShot = now
+	self.cb_gestLayer = nil
+	self.cb_tickWork = true
+	count("suppressBursts")
 end
 
 -- Rough muzzle point from the NPC's own frame (no server bone setup per shot): chest height,
@@ -166,7 +187,7 @@ end
 function ENT:CB_FireBolt(w, src, tgt, e, dist, spread, dmg)
 	if not CB.BoltRoom() then return false end
 	local x, y, z = tgt.x, tgt.y, tgt.z
-	if w.BoltLead > 0 then -- aim ahead along the ground (not up: jumps would throw it off)
+	if w.BoltLead > 0 and e then -- aim ahead along the ground (not up: jumps would throw it off)
 		local v = e:GetVelocity()
 		local t = dist / w.BoltSpeed * w.BoltLead
 		x, y = x + v.x * t, y + v.y * t
@@ -214,12 +235,15 @@ function ENT:CB_FireTick(now)
 	if self.cb_burstLeft <= 0 then return false end
 	if now < self.cb_nextShot then return true end
 	local w, e = self.cb_weapon, self.cb_enemy
-	if not w or not IsValid(e) or not self.cb_enemyVis or self.cb_leap or not cv_combat:GetBool() then
+	local sup = self.cb_suppress
+	if sup and self.cb_enemyVis then sup, self.cb_suppress = nil, nil end -- it showed itself: aim at it
+	if not w or not IsValid(e) or self.cb_leap or not cv_combat:GetBool()
+		or (not sup and not self.cb_enemyVis) or (sup and now > (self.cb_watchUntil or 0) + 1) then
 		self.cb_burstLeft = 0
 		return false
 	end
 	local src = muzzle(self)
-	local tgt = aimPoint(e)
+	local tgt = sup and self.cb_watchPt.pos or aimPoint(e)
 	local dx, dy, dz = tgt.x - src.x, tgt.y - src.y, tgt.z - src.z
 	local dist = sqrt(dx * dx + dy * dy + dz * dz)
 	local hd = sqrt(dx * dx + dy * dy)
@@ -232,11 +256,11 @@ function ENT:CB_FireTick(now)
 	local t0 = SysTime()
 	vDir:SetUnpacked(dx / dist, dy / dist, dz / dist)
 	local moving = self.cb_direct ~= nil or self:IsMoving()
-	local spread = tan(rad(w.Spread * (moving and w.MoveSpread or 1)))
+	local spread = tan(rad(w.Spread * (moving and w.MoveSpread or 1) * (sup and 1.6 or 1)))
 	vSpread:SetUnpacked(spread, spread, 0)
 	local f = math.Clamp((dist - w.RangeMin) / math.max(w.Range - w.RangeMin, 1), 0, 1)
 	local dmg = (w.Damage + (w.DamageMin - w.Damage) * f) * cv_dmg:GetFloat()
-	if not (w.Bolt and self:CB_FireBolt(w, src, tgt, e, dist, spread, dmg)) then
+	if not (w.Bolt and self:CB_FireBolt(w, src, tgt, not sup and e or nil, dist, spread, dmg)) then
 		bullet.Attacker = self
 		bullet.Src = src
 		bullet.Dir = vDir
@@ -256,7 +280,7 @@ function ENT:CB_FireTick(now)
 	count("fireMs", ms)
 	-- This shot stopped well short of the enemy on something else (it ducked behind a wall, or an
 	-- ally stepped in): end the burst. A spread miss lands near or past the enemy, so it doesn't.
-	if shotHit ~= e and shotHitDist and shotHitDist < dist - 48 then
+	if not sup and shotHit ~= e and shotHitDist and shotHitDist < dist - 48 then
 		self:CB_ShotBlocked(e, now)
 		shotHit, shotHitDist = nil, nil
 		return false

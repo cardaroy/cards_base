@@ -16,6 +16,7 @@
 
 local cv_tactics = CreateConVar("cb_tactics", "1", FCVAR_ARCHIVE, "cb NPCs choose combat moves (chase, keep range, flank, cover, investigate); 0 = perceive and face only", 0, 1)
 local cv_routeCD = CreateConVar("cb_route_cooldown", "3", FCVAR_ARCHIVE, "min seconds between engine route fallbacks per NPC", 0.5, 30)
+local cv_rushers = CreateConVar("cb_rushers_per_target", "2", FCVAR_ARCHIVE, "how many cb NPCs at once move in on a target that went out of sight; the rest watch the spot", 0, 32)
 local cv_routeMax = CreateConVar("cb_route_maxdist", "2500", FCVAR_ARCHIVE, "engine route fallback only for goals within this distance (no long-range pathing)", 200, 8000)
 
 local TOWARD  = { 0, 25, -25, 50, -50 }
@@ -82,6 +83,33 @@ function ENT:CB_LeapOrRoute(goal, run, face, now)
 		self.cb_nextLeap = now + 1
 	end
 	return self:CB_RouteFallback(goal, run, face, now)
+end
+
+-- A point to face (where an enemy vanished): answers IsValid / GetPos like an entity, so the
+-- facing code in CB_Tick and the direct mover take it as cb_faceEnt unchanged.
+local function watchPoint(self)
+	local wp = self.cb_watchPt
+	if not wp then
+		wp = { pos = Vector(), IsValid = function() return true end, GetPos = function(s) return s.pos end }
+		self.cb_watchPt = wp
+	end
+	return wp
+end
+
+-- Rush slots: at most cb_rushers_per_target units move in on one unseen target at a time.
+-- A slot is held for 3 s and renewed while investigating, so it frees itself when the unit
+-- sees the target again, gives up or dies.
+function ENT:CB_ClaimRush(e, now)
+	local t = e.cb_rush
+	if not t then t = {} e.cb_rush = t end
+	if (t[self] or 0) > now then t[self] = now + 3 return true end
+	local n = 0
+	for npc, exp in pairs(t) do
+		if exp <= now or not npc:IsValid() then t[npc] = nil else n = n + 1 end
+	end
+	if n >= cv_rushers:GetInt() then return false end
+	t[self] = now + 3
+	return true
 end
 
 -- Standing on a prop (crate, container) with the goal 40+ below: leap down toward it, trying
@@ -267,11 +295,12 @@ function ENT:CB_Decide(now)
 			-- Units that can crouch also use low cover (crates): hidden at crouched chest height.
 			local map = self.cb_actMap
 			local h = (map and map[ACT_CROUCHIDLE]) and 32 or 48
-			local spot, how, why = CB.FindCover(self, enemy, 40, 500, 30, h)
+			local spot, how, why, via = CB.FindCover(self, enemy, 40, 500, 36, h)
 			if spot then
 				CB.Debug(1, "%s takes cover (%s, %.0f u away, hidden at %d)", tostring(self), how, pos:Distance(spot), h)
-				CB.Stats["cover_" .. how] = (CB.Stats["cover_" .. how] or 0) + 1
-				self:CB_CoverStart(spot, enemy, now, h) -- hide and peek: sv_cover.lua
+				local k = how == "ray" and "cover_ray" or "cover_prop"
+				CB.Stats[k] = (CB.Stats[k] or 0) + 1
+				self:CB_CoverStart(spot, enemy, now, h, via) -- hide and peek: sv_cover.lua
 				return true
 			end
 			CB.Debug(1, "%s no cover: %s", tostring(self), why)
@@ -301,18 +330,43 @@ function ENT:CB_Decide(now)
 		return true
 	end
 
-	-- Remembered but not visible: go to the last known position, then hold there.
+	-- Remembered but not visible. First watch where it vanished for WatchTime (aiming there;
+	-- sv_combat suppresses the spot), then up to cb_rushers_per_target units rush the last known
+	-- position; the rest side-step once for a new angle on it and keep watching.
 	local lx, ly, lz = self.cb_enemyLX, self.cb_enemyLY, self.cb_enemyLZ
 	if lx then
+		local wp = watchPoint(self)
+		wp.pos:SetUnpacked(lx, ly, lz + 40)
+		if self.cb_watchSeen ~= self.cb_enemySeen then -- sight just lost (cb_enemySeen holds while unseen)
+			self.cb_watchSeen = self.cb_enemySeen
+			local wt = self.CB_WatchTime or (melee and { 0, 0 } or { 2, 4 })
+			self.cb_watchUntil = self.cb_enemySeen + math.Rand(wt[1], wt[2])
+			self.cb_angled = nil
+		end
+		if now < self.cb_watchUntil then
+			self:CB_SetTactic("watch")
+			if not self.cb_direct and not self.CurrentSchedule then self.cb_faceEnt = wp end
+			self.cb_nextDecide = math.min(now + 0.4, self.cb_watchUntil)
+			return true
+		end
 		local dx, dy = lx - pos.x, ly - pos.y
 		local d = sqrt(dx * dx + dy * dy)
-		if d > 100 then
+		local lp = Vector(lx, ly, lz)
+		if d <= 100 then
+			self:CB_SetTactic("search")
+		elseif melee or self:CB_ClaimRush(enemy, now) then
 			self:CB_SetTactic("investigate")
-			local lp = Vector(lx, ly, lz)
 			local spot = CB.PickAlong(self, CB.Bearing(pos, lp), TOWARD, math.min(d, step), math.min(d - 20, 80), 12)
 			if spot then self:CB_MoveDirect(spot, true, nil) else self:CB_LeapOrRoute(lp, true, nil, now) end
+		elseif not self.cb_angled then
+			self.cb_angled = true
+			local side = self:EntIndex() % 2 == 0 and FLANK_L or FLANK_R
+			local spot = CB.PickAlong(self, CB.Bearing(pos, lp), side, math.Rand(150, 300), 100, 10)
+			self:CB_SetTactic("angle")
+			if spot then self:CB_MoveDirect(spot, true, wp) end
 		else
-			self:CB_SetTactic("search")
+			self:CB_SetTactic("watch")
+			if not self.cb_direct and not self.CurrentSchedule then self.cb_faceEnt = wp end
 		end
 	end
 	self.cb_nextDecide = now + 1

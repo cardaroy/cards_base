@@ -198,10 +198,32 @@ function CB.FindCover(npc, threat, minDist, maxDist, maxTraces, h)
 					local ex, ey, ez, u = probe(npc, px, py, pz, dx / d, dy / d, d + 16, d - 24, 0.25, maxTraces - used)
 					used = used + u
 					stats(u)
+					local via
+					if not ex and k == 1 and used + 6 <= maxTraces then
+						-- The straight walk goes through the prop (we're on the threat's side): go
+						-- round its side nearer to us, then in behind it.
+						local pa = rad(base + ((sin(rad(base)) * (px - p.x) - cos(rad(base)) * (py - p.y)) < 0 and 90 or -90))
+						local vx, vy = p.x + cos(pa) * (p.r + 30), p.y + sin(pa) * (p.r + 30)
+						local wx, wy = vx - px, vy - py
+						local wd = sqrt(wx * wx + wy * wy)
+						if wd > 24 then
+							local ax2, ay2, az2, u2 = probe(npc, px, py, pz, wx / wd, wy / wd, wd + 16, wd - 24, 0.25, maxTraces - used)
+							used = used + u2
+							stats(u2)
+							if ax2 then
+								local tx, ty = sx - ax2, sy - ay2
+								local td = sqrt(tx * tx + ty * ty)
+								local bx, by, bz, u3 = probe(npc, ax2, ay2, az2, tx / td, ty / td, td + 16, td - 24, 0.25, maxTraces - used)
+								used = used + u3
+								stats(u3)
+								if bx then ex, ey, ez, via = bx, by, bz, Vector(ax2, ay2, az2) end
+							end
+						end
+					end
 					if ex then
 						used = used + 1
 						local spot = Vector(ex, ey, ez)
-						if CB.HiddenFrom(spot, threat, h) then return spot, "prop", "" end
+						if CB.HiddenFrom(spot, threat, h) then return spot, via and "prop (round the side)" or "prop", "", via end
 						seen = seen + 1
 					else
 						blocked = blocked + 1

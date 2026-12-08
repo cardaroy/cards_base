@@ -56,14 +56,15 @@ function ENT:CB_SetCrouch(on)
 	end
 end
 
-function ENT:CB_CoverStart(spot, enemy, now, h)
+-- via: a waypoint round the side of the prop when the straight walk to the spot goes through it.
+function ENT:CB_CoverStart(spot, enemy, now, h, via)
 	self.cb_cover = {
 		spot = spot, enemy = enemy, phase = "go", h = h or 48, -- h: height it must be hidden at
-		leaveT = now + Rand(10, 16), peeks = 0, maxPeeks = math.random(2, 4),
+		via = via, leaveT = now + Rand(10, 16), peeks = 0, maxPeeks = math.random(2, 4),
 	}
 	self:CB_SetTactic("cover")
 	count("coverStarts")
-	self:CB_MoveDirect(spot, true, enemy)
+	self:CB_MoveDirect(via or spot, true, enemy)
 	self.cb_nextDecide = now + 0.3
 end
 
@@ -106,6 +107,12 @@ function ENT:CB_CoverThink(now, enemy)
 
 	local ph = c.phase
 	if ph == "go" then
+		if c.via then -- at the side of the prop: now in behind it
+			if pos:Distance(c.via) > 60 then self:CB_CoverEnd("didn't reach the way round", now) return nil end
+			c.via = nil
+			self:CB_MoveDirect(c.spot, true, enemy)
+			return true
+		end
 		if pos:Distance(c.spot) > 60 then self:CB_CoverEnd("didn't reach it", now) return nil end
 		c.spot = pos -- where it actually stopped
 		local map = self.cb_actMap

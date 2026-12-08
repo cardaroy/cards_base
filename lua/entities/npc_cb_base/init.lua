@@ -311,7 +311,10 @@ function ENT:CB_Process(now)
 	-- Face a visible enemy (idle turn in CB_Tick, strafe while dodging); else the spike's
 	-- "face" player, if any.
 	-- In cover it keeps facing the enemy while hidden, ready to peek.
-	local face = (self.cb_enemyVis or self.cb_cover) and self.cb_enemy or self.cb_spikeFace
+	-- Watching where an unseen enemy vanished (sv_tactics): face that spot.
+	local face = (self.cb_enemyVis or self.cb_cover) and self.cb_enemy
+		or ((self.cb_tactic == "watch" or self.cb_tactic == "angle") and self.cb_watchPt)
+		or self.cb_spikeFace
 	if face ~= nil and not IsValid(face) then face = nil end
 	-- Mid-move, keep what the move started with (a chase runs facing its path).
 	if not self.cb_direct and not self.CurrentSchedule then self.cb_faceEnt = face end
