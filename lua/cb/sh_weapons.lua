@@ -146,8 +146,10 @@ end
 -- and blast particles come from the VJ SW content.
 CB.RegisterProjectile("sbd_rocket", {
 	Model = "models/weapons/w_missile_launch.mdl",
-	Speed = 2000, Life = 6,
-	LaunchVel = { 400, 0 }, HomeDelay = 0.3,
+	-- Pops up off the wrist, then curves in: 1100 u/s top speed, turning at most 110 deg/s, so
+	-- it arcs over and can be outrun sideways. Life covers a 3000-unit shot with the curve.
+	Speed = 1100, Accel = 900, TurnRate = 110, Life = 7,
+	LaunchVel = { 450, 150 }, HomeDelay = 0.25,
 	Damage = 70, Radius = 200, DamageType = DMG_BLAST,
 	Trail = "ins_rockettrail",
 	Blast = "doom_rev_missile_blast",

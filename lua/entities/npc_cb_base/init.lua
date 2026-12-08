@@ -398,7 +398,7 @@ function ENT:CB_MoveDirect(pos, run, faceEnt)
 		if seq < 0 then faceEnt = nil end
 	end
 	if seq < 0 then
-		local tact = self:TranslateActivity(act) or act
+		local tact = self:CB_TranslateAct(act) or act
 		seq = self:SelectWeightedSequence(tact)
 		if seq < 0 then seq = self:SelectWeightedSequence(act) end
 	end
@@ -492,10 +492,10 @@ function ENT:CB_Leap(land, edgeL, edgeTop)
 		local _, _, s = CB.ResolveAnim(self, la.glide)
 		glideSeq = s
 	end
-	if seq < 0 then seq = self:SelectWeightedSequence(self:TranslateActivity(ACT_JUMP) or ACT_JUMP) end
+	if seq < 0 then seq = self:SelectWeightedSequence(self:CB_TranslateAct(ACT_JUMP) or ACT_JUMP) end
 	if seq < 0 then seq = self:SelectWeightedSequence(ACT_JUMP) end
 	if seq < 0 then seq = self:SelectWeightedSequence(ACT_GLIDE) end
-	if seq < 0 then seq = self:SelectWeightedSequence(self:TranslateActivity(ACT_RUN) or ACT_RUN) end
+	if seq < 0 then seq = self:SelectWeightedSequence(self:CB_TranslateAct(ACT_RUN) or ACT_RUN) end
 	self:CB_StopAll()
 	self.cb_leap = {
 		x = land.x, y = land.y, z = land.z,
@@ -710,6 +710,13 @@ function ENT:TranslateActivity(act)
 	-- Holding a specific sequence (direct move, locked PlayAnim): SetIdealSequence works through
 	-- ACT_SPECIFIC_SEQUENCE (not exposed to Lua); translating it would turn it into idle.
 	if self.cb_direct or self.cb_play or self.cb_leap then return end
+	return self:CB_TranslateAct(act)
+end
+
+-- The translation itself, without the held-sequence guard: CB_MoveDirect picks its run/walk
+-- sequence through this, because a re-decide mid-move (chase) calls it with cb_direct still set,
+-- and TranslateActivity would then return nothing (untranslated ACT_RUN: T-pose on player models).
+function ENT:CB_TranslateAct(act)
 	-- Relaxed idle until it has an enemy (VJ magnaguard: RelaxBreathe, ActionBreathe once alerted).
 	local relax = self.CB_Anims.IdleRelaxed
 	if relax and act == ACT_IDLE and self.cb_enemy == nil then

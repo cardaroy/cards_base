@@ -39,16 +39,38 @@ if SERVER then
 		CB.Stats.projectiles = (CB.Stats.projectiles or 0) + 1
 	end
 
-	-- Turn toward the target once, leading it by its velocity over the flight time.
-	function ENT:CB_Home()
-		self.homed = true
+	-- Homing: from HomeDelay on, the velocity turns toward the target (led by its velocity over
+	-- the remaining flight time) by at most TurnRate degrees a second, so the rocket curves in
+	-- instead of snapping onto the target. Speed eases from the launch speed up to Speed.
+	-- Without TurnRate it turns all at once (straight shot). Returns false when the target is gone.
+	function ENT:CB_Steer(dt)
 		local t = self.cb_target
 		if not IsValid(t) then return false end
+		local def = self.def
 		local p = self:GetPos()
+		local v = self:GetVelocity()
+		local spd = v:Length()
+		spd = math.min(def.Speed, spd + (def.Accel or def.Speed) * dt)
 		local aim = t:WorldSpaceCenter()
-		local ft = p:Distance(aim) / self.def.Speed
-		aim = aim + t:GetVelocity() * ft
-		local v = (aim - p):GetNormalized() * self.def.Speed
+		aim = aim + t:GetVelocity() * (p:Distance(aim) / math.max(spd, 1))
+		local want = (aim - p):GetNormalized()
+		local dir = spd > 1 and v / spd or want
+		local rate = def.TurnRate
+		if rate then
+			local cosA = math.Clamp(dir:Dot(want), -1, 1)
+			local ang = math.deg(math.acos(cosA))
+			local maxA = rate * dt
+			if ang > maxA and ang > 0.01 then
+				-- rotate dir toward want by maxA within their plane
+				local f = maxA / ang
+				dir = (dir * (1 - f) + want * f):GetNormalized()
+			else
+				dir = want
+			end
+		else
+			dir = want
+		end
+		v = dir * spd
 		self:SetLocalVelocity(v)
 		self:SetAngles(v:Angle())
 		return true
@@ -58,8 +80,14 @@ if SERVER then
 		local now = CurTime()
 		local def = self.def
 		if not def then return end
-		if not self.homed and now - self.t0 >= def.HomeDelay then
-			if not self:CB_Home() then self:Remove() return end -- target gone (as VJ)
+		local dt = now - (self.lastT or now)
+		self.lastT = now
+		if not self.homed and now - self.t0 >= def.HomeDelay then self.homed = true end
+		if self.homed and def.HomeDelay and dt > 0 and (def.TurnRate or not self.steered) then
+			self.steered = true
+			if not self:CB_Steer(dt > 0 and dt or engine.TickInterval()) and not def.TurnRate then
+				self:Remove() return -- target gone before the one-off turn (as VJ)
+			end
 		end
 		local p = self:GetPos()
 		tr.start, tr.endpos = self.lastPos, p
