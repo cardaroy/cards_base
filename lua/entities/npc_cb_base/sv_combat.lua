@@ -212,6 +212,7 @@ function ENT:CB_MeleeThink(now, w)
 	self.cb_meleeKick = false
 	self.cb_meleeLunge = lunge
 	self.cb_meleeHitSet = {}
+	self.cb_swingHit, self.cb_swingMissed = false, false
 	-- Pick from the list without repeating the last one (random picks repeated the same swing
 	-- several times running).
 	local list = lunge and lg.Anims or w.MeleeAnims
@@ -322,9 +323,18 @@ function ENT:CB_MeleeHit()
 			end
 		end
 	end
-	local snd = hits > 0 and (k.HitSounds or w.HitSounds) or (k.MissSounds or w.MissSounds)
+	-- A swing can carry several "melee" events. Count it once (hit if any event hit), and play
+	-- the miss sound only for a swing that hasn't hit, once: the second event of a swing that
+	-- already hit finds its target in hitSet and used to whoosh right after the hit.
+	local snd
+	if hits > 0 then
+		snd = k.HitSounds or w.HitSounds
+		if not self.cb_swingHit then self.cb_swingHit = true count("meleeHits") end
+	elseif not self.cb_swingHit and not self.cb_swingMissed then
+		self.cb_swingMissed = true
+		snd = k.MissSounds or w.MissSounds
+	end
 	if snd then self:EmitSound(snd[math.random(#snd)], k.SoundLevel or w.SoundLevel or 80, math.random(95, 105)) end
-	count(hits > 0 and "meleeHits" or "meleeMisses")
 end
 
 ---------------------------------------------------------------------------

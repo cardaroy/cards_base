@@ -209,7 +209,7 @@ cmd("cb_spike_stats", function(ply)
 		out(ply, "[cb] range attacks: %d, projectiles fired %d", s.rangeAttacks or 0, s.projectiles or 0)
 	end
 	if (s.swings or 0) > 0 then
-		out(ply, "[cb] melee: %d swings, %d hit, %d missed", s.swings, s.meleeHits or 0, s.meleeMisses or 0)
+		out(ply, "[cb] melee: %d swings, %d hit (%.0f%%)", s.swings, s.meleeHits or 0, 100 * (s.meleeHits or 0) / s.swings)
 	end
 	if (s.shotMsMax or 0) > 0 then
 		out(ply, "[cb] slowest shot %.3f ms, hit %s", s.shotMsMax, s.shotMax or "?")
@@ -251,7 +251,7 @@ cmd("cb_spike_stats", function(ply)
 	s.directMoves, s.directFails = 0, 0
 	s.leaps, s.leapFails = 0, 0
 	s.shots, s.fireMs = 0, 0
-	s.swings, s.meleeHits, s.meleeMisses = 0, 0, 0
+	s.swings, s.meleeHits = 0, 0
 	s.rangeAttacks, s.projectiles = 0, 0
 	s.stuns = 0
 	s.grenades, s.grenadeAlly, s.grenadeBlocked = 0, 0, 0
