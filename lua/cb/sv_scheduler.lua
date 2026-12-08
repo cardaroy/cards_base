@@ -147,6 +147,7 @@ hook.Add("Think", "cb_scheduler", function()
 	-- upkeep: moving NPCs; mid tier on even ticks only
 	local even = tick % 2 == 0
 	local cNear, cMid, cSleep = 0, 0, 0
+	local slowU, slowUNpc = 0, nil
 	for i = 1, n do
 		local npc = list[i]
 		if not npc then break end -- one was unregistered mid-loop (died in CB_Tick): list shrank
@@ -155,7 +156,10 @@ hook.Add("Think", "cb_scheduler", function()
 		elseif t == CB.TIER_MID then cMid = cMid + 1
 		else cSleep = cSleep + 1 end
 		if npc.cb_tickWork and (t == CB.TIER_NEAR or (t == CB.TIER_MID and even)) then
+			local tu = SysTime()
 			npc:CB_Tick(now)
+			tu = SysTime() - tu
+			if tu > slowU then slowU, slowUNpc = tu, npc end
 		end
 		-- Player-anim units: publish the server's sequence number for client remapping
 		-- (cb/sh_animsync.lua). NetworkVars only send on change.
@@ -204,6 +208,9 @@ hook.Add("Think", "cb_scheduler", function()
 		-- Lua memory dropping inside the tick = a GC step ran in it (its cost lands on us).
 		local freed = mem0 - collectgarbage("count")
 		if freed > 0 then stats.maxSplit = stats.maxSplit .. string.format(", GC step freed %.0f KB", freed) end
+		if slowUNpc then
+			stats.maxSplit = stats.maxSplit .. string.format(" | slowest upkeep %.3f ms: %s", slowU * 1000, tostring(slowUNpc))
+		end
 		if slowNpc then
 			stats.maxSplit = stats.maxSplit .. string.format(" | slowest proc %.3f ms: %s tactic %s",
 				slowP * 1000, tostring(slowNpc), IsValid(slowNpc) and tostring(slowNpc.cb_tactic) or "?")

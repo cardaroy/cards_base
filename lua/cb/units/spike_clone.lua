@@ -7,6 +7,14 @@ CB.RegisterUnit("spike_clone", {
 	AnimSet = "player",
 	HoldType = "ar2",
 	Weapon = "dc15a",
+	-- Thermal detonators: at enemies 350-1100 away, or where one was last seen (behind cover), every
+	-- 15-25 s; never near an ally. The vanilla player throw gesture.
+	Grenade = {
+		Projectile = "thermal_det", Anim = "vjges_gesture_item_throw", ReleaseFrac = 0.5,
+		Attach = "anim_attachment_RH", Min = 350, Max = 1100, Chance = 0.3, CheckDelay = 1.5,
+		Cooldown = { 15, 25 }, MemoryTime = 4, Speed = 650,
+		Sound = "vj_sw_clone_wars_era/weapons/grenade/throw.wav",
+	},
 	-- Player-model flinch gestures by where the bolt hit (as players flinch).
 	Hurt = {
 		Flinch = {

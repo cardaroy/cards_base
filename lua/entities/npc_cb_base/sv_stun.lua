@@ -6,8 +6,8 @@
 -- field itself: CB_Process calls CB_StunThink first and does nothing else while it returns true.
 -- Anything else can stun a cb NPC with npc:CB_Stun(seconds).
 --
--- While stunned: no perception, decisions, dodges, shots, swings or rockets; pending melee and
--- rocket timers are cancelled; flinches are skipped. The enemy is kept for when it wakes.
+-- While stunned: no perception, decisions, dodges, shots, swings, rockets or grenades; pending
+-- melee, rocket and grenade timers are cancelled; flinches are skipped. The enemy is kept for when it wakes.
 --
 -- Unit field Anims.Stun (any anim spec, see cb/sv_anim.lua):
 --   Stun = { start = spec, loop = spec, stop = spec }  -- e.g. magnaguard Shutdown /
@@ -83,6 +83,7 @@ function ENT:CB_StunStart(now, su)
 	self.cb_burstLeft = 0
 	self.cb_swing = (self.cb_swing or 0) + 1
 	self.cb_rangeShot = (self.cb_rangeShot or 0) + 1
+	self.cb_throw = (self.cb_throw or 0) + 1 -- grenade not yet released
 	self.cb_play = nil
 	self:CB_StopAll()
 	self:RemoveAllGestures()

@@ -125,6 +125,9 @@ CB.RegisterWeapon("magna_staff", {
 --     it turns once toward the target (VJ wrist rockets: 400 up, then 2000 at the enemy)
 --   Damage, Radius, DamageType (util.BlastDamage), Blast = particle, BlastSound, BlastLevel,
 --   Shake = { amplitude, frequency, duration, radius }, Trail = particle (clients)
+--   Ballistic = true  gravity arc; the thrower sets the launch velocity (sv_grenade.lua)
+--   Fuse = seconds    explode on the timer, bouncing (Bounce = speed kept) until then
+--   BlastEffect = engine effect name ("Explosion"), Glow = Color: blinking light (clients)
 ---------------------------------------------------------------------------
 CB.Projectiles = CB.Projectiles or {}
 CB.ProjectileList = CB.ProjectileList or {}
@@ -155,4 +158,15 @@ CB.RegisterProjectile("sbd_rocket", {
 	Blast = "doom_rev_missile_blast",
 	BlastSound = "vj_sw_clone_wars_era/weapons/shared/wristrocketexplosion.wav", BlastLevel = 95,
 	Shake = { 16, 200, 1, 3000 },
+})
+
+-- Thermal detonator, thrown by clones (VJ SW pack model and throw sound). Bounces, then goes off
+-- 2.2 s after the throw: time to run from it.
+CB.RegisterProjectile("thermal_det", {
+	Model = "models/vsw/thermaldetonator.mdl",
+	Ballistic = true, Fuse = 2.2, Bounce = 0.35, Life = 8,
+	Damage = 85, Radius = 260, DamageType = DMG_BLAST,
+	BlastEffect = "Explosion",
+	Glow = Color(255, 40, 40),
+	Shake = { 10, 150, 0.8, 1500 },
 })

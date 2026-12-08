@@ -21,7 +21,9 @@ local shotW
 local NO_FX = { effects = false, damage = true }
 local band = bit.band
 local bullet = { Num = 1, Force = 1, Tracer = 0, HullSize = 0 }
+local shotHit -- what the current shot hit (for the slowest-shot stat)
 bullet.Callback = function(att, tr)
+	shotHit = tr.Entity
 	local w = shotW
 	if not w then return NO_FX end
 	local flags, ent = 0, att
@@ -67,6 +69,8 @@ function ENT:CB_CombatThink(now)
 	if not cv_combat:GetBool() then return end
 	local ra = self.CB_RangeAttack
 	if ra and self:CB_RangeThink(now, ra) then return end
+	local g = self.CB_Grenade
+	if g and self:CB_GrenadeThink(now, g) then return end
 	if not w then return end
 	if w.Melee then return self:CB_MeleeThink(now, w) end
 	if self.cb_burstLeft > 0 or now < self.cb_nextBurst then return end
@@ -155,7 +159,16 @@ function ENT:CB_FireTick(now)
 	shotW = nil
 	self:CB_FireGesture()
 	count("shots")
-	count("fireMs", (SysTime() - t0) * 1000)
+	local ms = (SysTime() - t0) * 1000
+	count("fireMs", ms)
+	-- Slowest shot and what it hit: a kill runs every death hook on the server inside our tick.
+	local s = CB.Stats
+	if ms > (s.shotMsMax or 0) then
+		local h = shotHit
+		s.shotMsMax = ms
+		s.shotMax = string.format("%s%s", tostring(h), (IsValid(h) and h:Health() <= 0) and " (killed)" or "")
+	end
+	shotHit = nil
 
 	self.cb_burstLeft = self.cb_burstLeft - 1
 	if self.cb_burstLeft > 0 then

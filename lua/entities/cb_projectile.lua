@@ -21,18 +21,25 @@ if SERVER then
 		if not def then self:Remove() return end
 		self.def = def
 		self:SetModel(def.Model)
-		self:SetMoveType(MOVETYPE_FLY)
+		-- Ballistic (grenades): the engine applies gravity; the thrower solved the launch velocity.
+		self:SetMoveType(def.Ballistic and MOVETYPE_FLYGRAVITY or MOVETYPE_FLY)
 		self:SetSolid(SOLID_NONE) -- hits come from our own trace, not engine collision
 		self:DrawShadow(false)
 		local o = self:GetOwner()
 		local v
-		if def.LaunchVel and IsValid(o) then
+		if self.cb_vel then
+			v = self.cb_vel
+		elseif def.LaunchVel and IsValid(o) then
 			v = o:GetUp() * def.LaunchVel[1] + o:GetForward() * def.LaunchVel[2]
 		else
 			v = self:GetForward() * def.Speed
 		end
 		self:SetLocalVelocity(v)
-		self:SetAngles(v:Angle())
+		if def.Ballistic then
+			self:SetLocalAngularVelocity(Angle(math.Rand(-400, 400), math.Rand(-400, 400), 0))
+		else
+			self:SetAngles(v:Angle())
+		end
 		self.t0 = CurTime()
 		self.homed = not def.HomeDelay
 		self.lastPos = self:GetPos()
@@ -76,10 +83,35 @@ if SERVER then
 		return true
 	end
 
+	-- Bounce off what the trace hit, losing speed (def.Bounce); settle on a floor once slow.
+	function ENT:CB_Bounce(now)
+		local n = trOut.HitNormal
+		local v = self:GetVelocity()
+		v:Sub(n * (2 * v:Dot(n)))
+		v:Mul(self.def.Bounce or 0.35)
+		self:SetPos(trOut.HitPos + n * 3)
+		if n.z > 0.7 and v:Length() < 90 then
+			self:SetMoveType(MOVETYPE_NONE)
+			self:SetLocalVelocity(vector_origin)
+			self:SetLocalAngularVelocity(angle_zero)
+			self.rest = true
+		else
+			self:SetLocalVelocity(v)
+		end
+	end
+
 	function ENT:Think()
 		local now = CurTime()
 		local def = self.def
 		if not def then return end
+		if def.Fuse and now - self.t0 >= def.Fuse then
+			self:CB_Explode(self:GetPos())
+			return
+		end
+		if self.rest then -- lying still: nothing to trace until the fuse
+			self:NextThink(self.t0 + def.Fuse)
+			return true
+		end
 		local dt = now - (self.lastT or now)
 		self.lastT = now
 		if not self.homed and now - self.t0 >= def.HomeDelay then self.homed = true end
@@ -94,8 +126,12 @@ if SERVER then
 		tr.filter = { self, self:GetOwner() }
 		util.TraceLine(tr)
 		if trOut.Hit then
-			self:CB_Explode(trOut.HitPos)
-			return
+			if not def.Fuse then
+				self:CB_Explode(trOut.HitPos)
+				return
+			end
+			self:CB_Bounce(now)
+			p = self:GetPos()
 		end
 		if now - self.t0 > def.Life then
 			self:CB_Explode(p)
@@ -113,11 +149,17 @@ if SERVER then
 		local o = self:GetOwner()
 		util.BlastDamage(self, IsValid(o) and o or self, pos, def.Radius, def.Damage)
 		if def.Blast then ParticleEffect(def.Blast, pos, angle_zero) end
+		if def.BlastEffect then -- engine effect, e.g. "Explosion" (fireball and sound, one message)
+			local ed = EffectData()
+			ed:SetOrigin(pos)
+			util.Effect(def.BlastEffect, ed)
+		end
 		if def.BlastSound then sound.Play(def.BlastSound, pos, def.BlastLevel or 95) end
 		if def.Shake then util.ScreenShake(pos, def.Shake[1], def.Shake[2], def.Shake[3], def.Shake[4]) end
 		self:Remove()
 	end
 else
+	local glowMat
 	-- Trail particle on the client only (no networking); started once the type has arrived.
 	function ENT:Draw()
 		if not self.cb_trailDone then
@@ -128,6 +170,13 @@ else
 			end
 		end
 		self:DrawModel()
+		-- Blinking light (grenades), drawn here instead of a server sprite entity.
+		local def = CB.ProjectileList and CB.ProjectileList[self:GetProjIndex()]
+		if def and def.Glow and (CurTime() * 4) % 1 < 0.5 then
+			glowMat = glowMat or Material("sprites/light_glow02_add")
+			render.SetMaterial(glowMat)
+			render.DrawSprite(self:GetPos(), 14, 14, def.Glow)
+		end
 	end
 
 	function ENT:OnRemove()

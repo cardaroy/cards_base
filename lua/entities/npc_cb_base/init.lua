@@ -5,6 +5,7 @@ include("sv_tactics.lua")
 include("sv_combat.lua")
 include("sv_hurt.lua")
 include("sv_stun.lua")
+include("sv_grenade.lua")
 
 util.AddNetworkString("cb_ragdoll")
 
@@ -43,6 +44,7 @@ ENT.CB_Weapon       = nil             -- weapon id from cb/sh_weapons.lua (nil =
 --   RunBack = sequence name: run backwards while facing the enemy (units that can't strafe)
 --   Stun = { start = spec, loop = spec, stop = spec } | spec  shut-down while stunned (sv_stun.lua)
 ENT.CB_Anims        = {}
+ENT.CB_Grenade      = nil             -- grenade throws (sv_grenade.lua)
 ENT.CB_RangeAttack  = nil             -- projectile attack (sv_combat.lua: CB_RangeThink)
 ENT.CB_Hurt         = nil             -- damage response: armour, flinch, death anims (sv_hurt.lua)
 ENT.CB_EventSounds  = nil             -- model event (input) name -> sound (sv_hurt.lua)

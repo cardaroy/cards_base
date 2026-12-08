@@ -9,6 +9,9 @@
 --   cb_spike_stats                           RunAI rate, move fails, scheduler cost
 --   cb_spike_clear                           remove every cb NPC
 
+-- Effect counters run from load until the first cb_spike_stats (then between calls).
+CB.Stats.fxSince = CB.Stats.fxSince or CurTime()
+
 local function out(ply, fmt, ...)
 	local s = string.format(fmt, ...)
 	if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE, s) else print(s) end
@@ -208,6 +211,13 @@ cmd("cb_spike_stats", function(ply)
 	if (s.swings or 0) > 0 then
 		out(ply, "[cb] melee: %d swings, %d hit, %d missed", s.swings, s.meleeHits or 0, s.meleeMisses or 0)
 	end
+	if (s.shotMsMax or 0) > 0 then
+		out(ply, "[cb] slowest shot %.3f ms, hit %s", s.shotMsMax, s.shotMax or "?")
+	end
+	if (s.grenades or 0) > 0 or (s.grenadeAlly or 0) > 0 or (s.grenadeBlocked or 0) > 0 then
+		out(ply, "[cb] grenades: %d thrown, %d held back (ally near the spot), %d held back (arc blocked)",
+			s.grenades or 0, s.grenadeAlly or 0, s.grenadeBlocked or 0)
+	end
 	if (s.stuns or 0) > 0 then
 		out(ply, "[cb] stuns: %d", s.stuns)
 	end
@@ -244,6 +254,8 @@ cmd("cb_spike_stats", function(ply)
 	s.swings, s.meleeHits, s.meleeMisses = 0, 0, 0
 	s.rangeAttacks, s.projectiles = 0, 0
 	s.stuns = 0
+	s.grenades, s.grenadeAlly, s.grenadeBlocked = 0, 0, 0
+	s.shotMsMax, s.shotMax = 0, nil
 	s.fxShots, s.fxSparks, s.fxEvents, s.fxSince = 0, 0, 0, CurTime()
 	s.budgetHits = 0
 	s.losMax, s.perceive = 0, 0

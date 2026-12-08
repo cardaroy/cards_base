@@ -14,6 +14,7 @@
 --     MoveSpeed = 1.4, ProcInterval = 0.15, Quick = true,  -- faster, fewer pauses (optional)
 --     CanLeap = true, LeapUp = 160, LeapDist = 400,                       -- ledges / gaps
 --     Weapon = "dc15a",                                                   -- cb/sh_weapons.lua
+--     Grenade = { Projectile = "thermal_det", Anim = ..., Min, Max, ... }  -- sv_grenade.lua
 --     Hull, Caps, MaxYawSpeed, DodgeMin, DodgeMax, DodgeDelay, AutoDodge,  -- optional
 --     SpawnMenu = true,                                   -- list in the NPC tab (default true)
 --     Overrides = { OnInput = function(self, name) ... end },  -- any ENT method/field
@@ -35,7 +36,7 @@ local FIELDS = {
 	CanLeap = "CB_CanLeap", LeapUp = "CB_LeapUp", LeapDist = "CB_LeapDist",
 	Weapon = "CB_Weapon", Anims = "CB_Anims", Hurt = "CB_Hurt", EventSounds = "CB_EventSounds",
 	RangeAttack = "CB_RangeAttack", MoveSpeed = "CB_MoveSpeed", ProcInterval = "CB_ProcInterval",
-	Quick = "CB_Quick",
+	Quick = "CB_Quick", Grenade = "CB_Grenade",
 }
 
 function CB.RegisterUnit(id, def)
