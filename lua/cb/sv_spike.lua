@@ -266,7 +266,8 @@ cmd("cb_spike_stats", function(ply)
 			s.grenades or 0, s.grenadeAlly or 0, s.grenadeBlocked or 0, s.grenadeTarget or 0, GetConVar("cb_grenade_target_gap"):GetInt())
 	end
 	if (s.coverStarts or 0) > 0 or (s.coverNoSpot or 0) > 0 then
-		out(ply, "[cb] cover: %d starts, %d hides, %d peeks, %d tries found no hidden spot", s.coverStarts or 0, s.coverHides or 0, s.t_peek or 0, s.coverNoSpot or 0)
+		out(ply, "[cb] cover: %d starts (%d behind props, %d by rays), %d hides, %d peeks, %d tries found no hidden spot",
+			s.coverStarts or 0, s.cover_prop or 0, s.cover_ray or 0, s.coverHides or 0, s.t_peek or 0, s.coverNoSpot or 0)
 		local why = {}
 		for k, v in SortedPairs(s.coverEnd or {}) do why[#why + 1] = string.format("%s %d", k, v) end
 		if #why > 0 then out(ply, "[cb] cover left: %s", table.concat(why, ", ")) end
@@ -312,6 +313,7 @@ cmd("cb_spike_stats", function(ply)
 	s.bolts, s.boltHits, s.boltTraces, s.boltsMax, s.boltMsMax = 0, 0, 0, 0, 0
 	s.boltAlly, s.boltHitMsMax, s.friendlyBlocked, s.coverNoSpot = 0, 0, 0, 0
 	s.boltProps, s.boltHitOneMax, s.boltHitOne = 0, 0, nil
+	s.cover_prop, s.cover_ray = 0, 0
 	s.shotMsMax, s.shotMax = 0, nil
 	s.fxShots, s.fxSparks, s.fxEvents, s.fxSince = 0, 0, 0, CurTime()
 	s.budgetHits = 0

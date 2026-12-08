@@ -54,7 +54,24 @@ function ENT:CB_FindLeapTo(goal, near, now)
 	return land, e, top
 end
 
+-- Ranged units walk round what's in the way (a crate) before leaping onto it; melee units
+-- (magnaguards) leap: getting on top is how they reach people.
+local AROUND_L = { 70, 100, -70, -100 }
+local AROUND_R = { -70, -100, 70, 100 }
+
 function ENT:CB_LeapOrRoute(goal, run, face, now)
+	if self.CB_Range[3] > 300 then
+		local pos = self:GetPos()
+		local want = math.min(pos:Distance(goal), self.CB_MoveStep, 300)
+		if want > 80 then
+			local spot = CB.PickAlong(self, CB.Bearing(pos, goal), self:EntIndex() % 2 == 0 and AROUND_L or AROUND_R, want, 80, 12)
+			if spot then
+				count("t_around")
+				self:CB_MoveDirect(spot, run, face)
+				return true
+			end
+		end
+	end
 	if self.CB_CanLeap and now >= (self.cb_nextLeap or 0) and self:IsOnGround() then
 		local land, e, top = self:CB_FindLeapTo(goal, false, now)
 		if land then
@@ -65,6 +82,31 @@ function ENT:CB_LeapOrRoute(goal, run, face, now)
 		self.cb_nextLeap = now + 1
 	end
 	return self:CB_RouteFallback(goal, run, face, now)
+end
+
+-- Standing on a prop (crate, container) with the goal 40+ below: leap down toward it, trying
+-- bearings round to the back. Walk probes refuse drops, so without this a unit that got onto
+-- a crate stays there.
+local DOWN_OFFS = { 0, 60, -60, 120, -120, 180 }
+function ENT:CB_GetDown(goal, now)
+	if not self.CB_CanLeap or now < (self.cb_nextLeap or 0) or not self:IsOnGround() then return false end
+	local ge = self:GetGroundEntity()
+	if not IsValid(ge) or ge:IsNPC() or ge:IsPlayer() or ge:IsNextBot() then return false end -- world: not valid
+	local pos = self:GetPos()
+	if goal.z > pos.z - 40 then return false end
+	self.cb_nextLeap = now + 1
+	local b = CB.Bearing(pos, goal)
+	for i = 1, #DOWN_OFFS do
+		local land, e, top = CB.FindLeap(self, b + DOWN_OFFS[i], self.CB_LeapUp, self.CB_LeapDist, 8, goal.z)
+		if land and land.z < pos.z - 24 then
+			self:CB_SetTactic("drop")
+			self:CB_Leap(land, e, top)
+			return true
+		end
+	end
+	self.cb_nextLeap = now + 3 -- prop-built maps: the floor itself can be a prop; don't search every second
+	CB.Debug(1, "%s on %s, %.0f above its goal, found no way down", tostring(self), ge:GetClass(), pos.z - goal.z)
+	return false
 end
 
 -- Engine route straight to `goal` (the line was blocked). Budgeted and rate-limited.
@@ -119,6 +161,14 @@ function ENT:CB_Decide(now)
 	local r = self.CB_Range
 	local step = self.CB_MoveStep
 	local melee = r[3] <= 300
+
+	-- On top of a crate with the enemy (or where it was last seen) below: get down first.
+	local goal = self.cb_enemyVis and enemy:GetPos()
+		or (self.cb_enemyLX and Vector(self.cb_enemyLX, self.cb_enemyLY, self.cb_enemyLZ))
+	if goal and self:CB_GetDown(goal, now) then
+		self.cb_nextDecide = now + 0.5
+		return true
+	end
 
 	if self.cb_enemyVis then
 		local ep = enemy:GetPos()
@@ -217,11 +267,14 @@ function ENT:CB_Decide(now)
 			-- Units that can crouch also use low cover (crates): hidden at crouched chest height.
 			local map = self.cb_actMap
 			local h = (map and map[ACT_CROUCHIDLE]) and 32 or 48
-			local spot = CB.FindCover(self, enemy, 40, 500, 24, h)
+			local spot, how, why = CB.FindCover(self, enemy, 40, 500, 30, h)
 			if spot then
+				CB.Debug(1, "%s takes cover (%s, %.0f u away, hidden at %d)", tostring(self), how, pos:Distance(spot), h)
+				CB.Stats["cover_" .. how] = (CB.Stats["cover_" .. how] or 0) + 1
 				self:CB_CoverStart(spot, enemy, now, h) -- hide and peek: sv_cover.lua
 				return true
 			end
+			CB.Debug(1, "%s no cover: %s", tostring(self), why)
 			CB.Stats.coverNoSpot = (CB.Stats.coverNoSpot or 0) + 1
 		end
 		if roll < 0.55 then

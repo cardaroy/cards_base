@@ -73,7 +73,7 @@ function ENT:CB_CoverEnd(reason, now)
 	countEnd(reason)
 	self:CB_SetCrouch(false)
 	self.cb_nextCover = (now or CurTime()) + Rand(5, 10)
-	CB.Debug(2, "%s leaves cover (%s)", tostring(self), reason)
+	CB.Debug(1, "%s leaves cover (%s)", tostring(self), reason)
 end
 
 function ENT:CB_CoverHide(c, now)

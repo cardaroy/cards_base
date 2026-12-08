@@ -131,19 +131,91 @@ function CB.HiddenFrom(pos, threat, h)
 	return trlOut.Hit
 end
 
--- Cover: a reachable spot up against an obstacle, minDist..maxDist away, hidden from `threat`
--- at height h (default 48, standing chest; crouching units pass a lower one for crates).
--- Each direction runs to the first thing in the way (a crate, container, wall), stopping just
--- short of it; only directions that met something are checked for sight, since open ground
--- hides nothing. Toward the threat and to the sides first: that's where an obstacle sits
--- between the spot and the threat. Returns Vector or nil.
+-- Cover: a reachable spot hidden from `threat` at height h (default 48, standing chest;
+-- crouching units pass a lower one so crates count). Returns spot, how ("prop"/"ray"), and a
+-- summary of what was tried (for cb_debug).
+--
+-- 1. Props near the unit (crates, containers, physboxes) big enough to hide behind, nearest
+--    first: the spot just behind each, opposite the threat, then 35 degrees round either side.
+--    Reached by a straight walk from the unit (probe), so it's walkable.
+-- 2. Rays (brush walls, static props, which FindInSphere can't see): each direction runs to the
+--    first thing in the way and stops just short of it; only directions that met something
+--    are checked for sight. Toward the threat and to the sides first.
 local COVER_OFFSETS = { 180, 150, -150, 120, -120, 90, -90, 60, -60 } -- from "away from threat"
+local PROP_OFFS = { 0, 35, -35 }
+local COVER_CLASSES = { prop_physics = true, prop_physics_multiplayer = true, prop_physics_override = true,
+	prop_dynamic = true, prop_dynamic_override = true, func_physbox = true }
+local props = {}
+
+local function coverProps(pos, maxDist, h)
+	local n = 0
+	for _, e in ipairs(ents.FindInSphere(pos, maxDist)) do
+		if COVER_CLASSES[e:GetClass()] then
+			local mn, mx = e:OBBMins(), e:OBBMaxs()
+			local sx, sy, sz = mx.x - mn.x, mx.y - mn.y, mx.z - mn.z
+			if sz >= math.min(h, 40) - 6 and math.max(sx, sy) >= 24 then
+				n = n + 1
+				local c = e:WorldSpaceCenter()
+				props[n] = props[n] or {}
+				local p = props[n]
+				p.x, p.y, p.r = c.x, c.y, 0.5 * sqrt(sx * sx + sy * sy) -- r: rotation-proof footprint
+				p.d = (c.x - pos.x) ^ 2 + (c.y - pos.y) ^ 2
+			end
+		end
+	end
+	for i = n + 1, #props do props[i] = nil end
+	table.sort(props, function(a, b) return a.d < b.d end)
+	return n
+end
+
 function CB.FindCover(npc, threat, minDist, maxDist, maxTraces, h)
 	local pos = npc:GetPos()
-	local away = CB.Bearing(threat:GetPos(), pos)
+	local tp = threat:GetPos()
 	local px, py, pz = pos.x, pos.y, pos.z
 	local used = 0
+	local nProps, tried, blocked, seen = coverProps(pos, maxDist, h or 48), 0, 0, 0
+
+	-- 1. behind props
+	for i = 1, nProps do
+		local p = props[i]
+		local ax, ay = p.x - tp.x, p.y - tp.y
+		local al = sqrt(ax * ax + ay * ay)
+		if al > 1 then
+			local base = deg(atan2(ay, ax))
+			for k = 1, #PROP_OFFS do
+				if used + 2 > maxTraces then break end
+				local a = rad(base + PROP_OFFS[k])
+				local sx, sy = p.x + cos(a) * (p.r + 30), p.y + sin(a) * (p.r + 30)
+				local dx, dy = sx - px, sy - py
+				local d = sqrt(dx * dx + dy * dy)
+				tried = tried + 1
+				if d < 24 then -- already there
+					used = used + 1
+					local spot = Vector(px, py, pz)
+					if CB.HiddenFrom(spot, threat, h) then return spot, "prop", "" end
+					seen = seen + 1
+				else
+					local ex, ey, ez, u = probe(npc, px, py, pz, dx / d, dy / d, d + 16, d - 24, 0.25, maxTraces - used)
+					used = used + u
+					stats(u)
+					if ex then
+						used = used + 1
+						local spot = Vector(ex, ey, ez)
+						if CB.HiddenFrom(spot, threat, h) then return spot, "prop", "" end
+						seen = seen + 1
+					else
+						blocked = blocked + 1
+					end
+				end
+			end
+		end
+		if used + 2 > maxTraces then break end
+	end
+
+	-- 2. rays
+	local away = CB.Bearing(tp, pos)
 	local flip = math.random(0, 1) == 1 -- vary left/right preference
+	local rays, open = 0, 0
 	for i = 1, #COVER_OFFSETS do
 		if used + 2 > maxTraces then break end
 		local off = COVER_OFFSETS[i]
@@ -152,12 +224,17 @@ function CB.FindCover(npc, threat, minDist, maxDist, maxTraces, h)
 		local ex, ey, ez, u = probe(npc, px, py, pz, cos(a), sin(a), maxDist, minDist, 0.25, maxTraces - used)
 		used = used + u
 		stats(u)
+		rays = rays + 1
 		if ex and trOut.Hit then -- trOut: probe's hull trace (its floor checks use their own)
 			used = used + 1 -- HiddenFrom counts itself in CB.Stats
 			local spot = Vector(ex, ey, ez)
-			if CB.HiddenFrom(spot, threat, h) then return spot end
+			if CB.HiddenFrom(spot, threat, h) then return spot, "ray", "" end
+		elseif ex then
+			open = open + 1
 		end
 	end
+	return nil, nil, string.format("%d props near, %d spots tried (%d not walkable, %d still seen), %d rays (%d open), %d traces",
+		nProps, tried, blocked, seen, rays, open, used)
 end
 
 -- Entity directly ahead of the NPC within `dist` along (fx, fy), for pushing props.
