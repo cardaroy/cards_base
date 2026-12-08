@@ -22,12 +22,15 @@ function EFFECT:Init(data)
 		fs.skipped = fs.skipped + 1
 		return
 	end
-	if w.Sound then sound.Play(w.Sound, src, w.SoundLevel or 90, math.random(95, 105), 1) end
+	local snd = w.Sound
+	if istable(snd) then snd = snd[math.random(#snd)] end -- variants (wav paths; no sound scripts)
+	if snd then sound.Play(snd, src, w.SoundLevel or 90, math.random(95, 105), 1) end
 	if w.Tracer then
 		local ed = EffectData()
 		ed:SetStart(src)
 		ed:SetOrigin(hit)
 		ed:SetNormal(data:GetNormal())
+		ed:SetMaterialIndex(data:GetMaterialIndex()) -- weapon index, for cb_bolt
 		util.Effect(w.Tracer, ed)
 	end
 	if bit.band(data:GetFlags(), 1) ~= 0 then

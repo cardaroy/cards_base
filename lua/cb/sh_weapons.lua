@@ -10,7 +10,9 @@
 --   Delay                                     seconds between shots in a burst (60 / RPM)
 --   Burst = { min, max }, BurstDelay = { min, max }
 --   Spread                                    cone half-angle standing still; x MoveSpread moving
---   Sound, SoundLevel, Tracer                 Tracer = effect name (Lua effects work)
+--   Sound, SoundLevel, Tracer                 Sound = wav path or { paths } (random); Tracer = effect
+--                                             name (Lua effects work)
+--   BoltColor, BoltSpeed, BoltLength          with Tracer = "cb_bolt": our own bolt in that colour
 --   DamageType
 --   ParticleFile, Particles = { { name, attach }, ... }  looping particles on the unit's model
 --     attachments, started on each client (no networking); the file is registered here
@@ -60,6 +62,30 @@ CB.RegisterWeapon("dc15a", {
 	Sound = "kraken/cgi/republic/dc15/sw02_weapons_blasters_dc15_laser_close_var_03_01.wav",
 	SoundLevel = 90,
 	Tracer = "new_tracer_blue",
+})
+
+-- E-5 (B1 battle droid rifle): world model from VJ Base (has its own hand bone, so it is bone
+-- merged), sounds from arccw_cgi_k_e5 (ArcCW CGI Republic pack). Its ArcCW tracer
+-- "new_tracer_red" is a physical-bullet profile, not an effect, so it uses cb_bolt in red.
+-- Player version: 42-27 damage, 400 RPM. NPC version: like the DC-15A, a bit faster and weaker.
+CB.RegisterWeapon("e5", {
+	Name = "E-5",
+	WorldModel = "models/vj_base/weapons/w_e5.mdl",
+	Damage = 10, DamageMin = 7,
+	RangeMin = 787, Range = 4724,
+	Delay = 60 / 400,
+	Burst = { 4, 7 }, BurstDelay = { 0.7, 1.5 },
+	Spread = 2.6, MoveSpread = 1.6,
+	Sound = {
+		"kraken/cgi/republic/e-5/sw02_weapons_blasters_e5_laser_close_var_04_01.wav",
+		"kraken/cgi/republic/e-5/sw02_weapons_blasters_e5_laser_close_var_04_02.wav",
+		"kraken/cgi/republic/e-5/sw02_weapons_blasters_e5_laser_close_var_04_03.wav",
+		"kraken/cgi/republic/e-5/sw02_weapons_blasters_e5_laser_close_var_04_04.wav",
+		"kraken/cgi/republic/e-5/sw02_weapons_blasters_e5_laser_close_var_04_05.wav",
+		"kraken/cgi/republic/e-5/sw02_weapons_blasters_e5_laser_close_var_04_06.wav",
+	},
+	SoundLevel = 90,
+	Tracer = "cb_bolt", BoltColor = Color(255, 25, 25),
 })
 
 -- Melee weapons: Melee = true. The base plays one of MeleeAnims (activities or sequence names,
