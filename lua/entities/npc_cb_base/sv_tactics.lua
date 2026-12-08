@@ -166,7 +166,7 @@ function ENT:CB_Decide(now)
 			local spot = CB.PickAlong(self, gb, TOWARD, want, math.min(want, 120), 12)
 			if spot then
 				self:CB_MoveDirect(spot, true, d < r[3] * 1.5 and enemy or nil)
-				self.cb_nextDecide = now + (melee and 0.25 or 0.4)
+				self.cb_nextDecide = now + (self.CB_Quick and 0.15 or melee and 0.25 or 0.4)
 			else
 				self:CB_LeapOrRoute(goal, true, nil, now)
 				self.cb_nextDecide = now + 1
@@ -199,7 +199,7 @@ function ENT:CB_Decide(now)
 			end
 			if self.cb_direct then self:CB_StopAll() end -- reached it mid-pursuit: stop here
 			self:CB_SetTactic("engage") -- attacks: CB_CombatThink (sv_combat.lua)
-			self.cb_nextDecide = now + 0.5
+			self.cb_nextDecide = now + (self.CB_Quick and 0.2 or 0.5)
 			return true
 		end
 

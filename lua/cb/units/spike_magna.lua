@@ -9,6 +9,9 @@ CB.RegisterUnit("spike_magna", {
 	Range = { 0, 90, 180 }, -- melee: closes in, then holds and swings
 	MaxYawSpeed = 720, -- turns twice as fast as the default
 	Agility = 0.8,
+	-- Fast and relentless: 1.4x run speed (anim sped up to match), thinks every 0.15 s, and
+	-- picks its next move the moment a move / swing / dodge ends.
+	MoveSpeed = 1.4, ProcInterval = 0.15, Quick = true,
 	Weapon = "magna_staff",
 	-- Wrist rockets as the VJ magnaguard: FireRockets at enemies 1000-3000 away, every 20-25 s,
 	-- one rocket per FireRocket model event, launched up from the Rocket attachment then at the

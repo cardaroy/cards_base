@@ -11,6 +11,7 @@
 --     SightRange = 8000, FOV = 150, HearRange = 1,       -- perception (HearRange = multiplier)
 --     Range = { 300, 900, 1800 },      -- min/ideal/max enemy distance; max <= 300 = melee
 --     Tactics = true, MoveStep = 700, Agility = 0.6, CoverChance = 0.3,  -- combat moves
+--     MoveSpeed = 1.4, ProcInterval = 0.15, Quick = true,  -- faster, fewer pauses (optional)
 --     CanLeap = true, LeapUp = 160, LeapDist = 400,                       -- ledges / gaps
 --     Weapon = "dc15a",                                                   -- cb/sh_weapons.lua
 --     Hull, Caps, MaxYawSpeed, DodgeMin, DodgeMax, DodgeDelay, AutoDodge,  -- optional
@@ -33,7 +34,8 @@ local FIELDS = {
 	CoverChance = "CB_CoverChance", CanStrafe = "CB_CanStrafe",
 	CanLeap = "CB_CanLeap", LeapUp = "CB_LeapUp", LeapDist = "CB_LeapDist",
 	Weapon = "CB_Weapon", Anims = "CB_Anims", Hurt = "CB_Hurt", EventSounds = "CB_EventSounds",
-	RangeAttack = "CB_RangeAttack",
+	RangeAttack = "CB_RangeAttack", MoveSpeed = "CB_MoveSpeed", ProcInterval = "CB_ProcInterval",
+	Quick = "CB_Quick",
 }
 
 function CB.RegisterUnit(id, def)

@@ -88,7 +88,7 @@ CB.RegisterWeapon("magna_staff", {
 	-- sequences that carry it forward and knock back.
 	MeleeAnims = { "vjges_MeleeAttack", "vjges_MeleeAttack2" },
 	MeleeHitFrac = 0.45,
-	MeleeCooldown = { 0.25, 0.7 },
+	MeleeCooldown = { 0.1, 0.35 },
 	MeleeRate = 1.15, -- playback rate of swings and lunges (attack speed)
 	Reach = 120, HitReach = 145, HitCone = 65,
 	Lunge = { Anims = { "vjseq_Lunge", "vjseq_Lunge2" }, Min = 170, Max = 260, Chance = 0.5,

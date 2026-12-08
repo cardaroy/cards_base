@@ -182,7 +182,8 @@ hook.Add("Think", "cb_scheduler", function()
 		cursor = cursor % n + 1
 		local t = npc.cb_tier
 		if t ~= CB.TIER_SLEEP and now >= (npc.cb_nextProc or 0) then
-			npc.cb_nextProc = now + (t == CB.TIER_MID and interval * 2 or interval)
+			local iv = npc.CB_ProcInterval or interval
+			npc.cb_nextProc = now + (t == CB.TIER_MID and iv * 2 or iv)
 			local tp = SysTime()
 			npc:CB_Process(now)
 			tp = SysTime() - tp

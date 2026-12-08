@@ -26,6 +26,9 @@ ENT.CB_Tactics      = true            -- combat moves (sv_tactics.lua)
 ENT.CB_Range        = { 300, 900, 1800 } -- min, ideal, max distance to the enemy (max <= 300 = melee)
 ENT.CB_MoveStep     = 700             -- longest single combat move
 ENT.CB_Agility      = 0.6             -- chance to sidestep when a player aims at it
+ENT.CB_MoveSpeed    = 1               -- movement speed multiplier (step distance and move anim rate)
+ENT.CB_ProcInterval = nil             -- own minimum seconds between thinks (nil = cb_proc_interval)
+ENT.CB_Quick        = false           -- re-decide the moment a move / animation ends, shorter waits
 ENT.CB_CoverChance  = 0.3             -- chance per in-band decision to look for cover
 ENT.CB_CanLeap      = true            -- jump onto ledges / across gaps when walking can't reach
 ENT.CB_LeapUp       = 160             -- highest ledge above its feet
@@ -426,8 +429,8 @@ function ENT:CB_HoldMoveSequence(d)
 	if d.seq and d.seq >= 0 then
 		if self:GetSequence() ~= d.seq then
 			self:ResetSequence(d.seq)
-			self:SetPlaybackRate(1)
 		end
+		self:SetPlaybackRate(d == self.cb_direct and self.CB_MoveSpeed or 1) -- feet keep pace with the scaled step (not leaps)
 		self:SetIdealSequence(d.seq)
 	else
 		self:SetIdealActivity(d.act)
@@ -448,6 +451,7 @@ function ENT:Task_CBDirect()
 		self.cb_direct = nil
 		self:SetIdealActivity(ACT_IDLE)
 		self:TaskComplete()
+		self:CB_QuickNext()
 	end
 end
 
@@ -566,7 +570,7 @@ function ENT:OverrideMove(interval)
 	-- Speed from the pinned move sequence (at the current move_x/move_y pose) so feet match.
 	local speed = d.seq and d.seq >= 0 and self:GetSequenceGroundSpeed(d.seq) or 0
 	if speed < 10 then speed = d.run and 200 or 90 end -- model without ground speed on its run
-	local step = speed * interval
+	local step = speed * self.CB_MoveSpeed * interval
 	if dist <= step + 4 then
 		vStep:SetUnpacked(d.x, d.y, d.z)
 		d.done, d.arrived = true, true
@@ -833,6 +837,15 @@ function ENT:Task_CBPlaySeq()
 	self:SetPlaybackRate(1)
 	self:TaskComplete()
 	if p.onFinish then p.onFinish(false, p.spec) end
+	self:CB_QuickNext()
+end
+
+-- CB_Quick units: think and decide again on the next scheduler tick instead of standing idle
+-- until the next round-robin slot and decide timer (the pauses between moves).
+function ENT:CB_QuickNext()
+	if not self.CB_Quick then return end
+	self.cb_nextProc = 0
+	self.cb_nextDecide = 0
 end
 
 -- Animation events. Event 1100-style inputs in the model reach AcceptInput with caller == self;
